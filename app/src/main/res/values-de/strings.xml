@@ -127,6 +127,8 @@
     </plurals>
     <string name="step_pattern_size_hint">Bis zu %1$d × %1$d</string>
     <string name="copy_grid_from">Raster kopieren von…</string>
+    <string name="import_grid">Aus Datei importieren…</string>
+    <string name="import_grid_failed">Aus dieser Datei konnte kein Raster gelesen werden. Eine Zeile pro Reihe, eine Ziffer pro Feld, alle Reihen gleich lang.</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Farbe %1$d</string>
     <string name="pattern_erase">Löschen</string>
@@ -134,6 +136,9 @@
     <string name="stitch_purl">Links</string>
     <string name="stitch_cross_left">Nach links kreuzen</string>
     <string name="stitch_cross_right">Nach rechts kreuzen</string>
+    <string name="stitch_yo">Umschlag</string>
+    <string name="stitch_ssk">Abheben, abheben, rechts zusammenstricken</string>
+    <string name="stitch_k2tog">Zwei rechts zusammenstricken</string>
     <string name="pattern_pan">Raster verschieben</string>
     <string name="pattern_save">Speichern</string>
     <string name="pattern_edit">Bearbeiten</string>

@@ -69,6 +69,17 @@ class WebTest {
         assertTrue(json.contains(""""color":"Sunrise","rowPattern":"Ribbing1x1","details":[{"k":"method","v":"Long-tail"},{"k":"needle","v":"4.0 mm"}]"""))
         assertFalse(json.substringAfter(""""id":8""").contains("shade"))
     }
+
+    @Test
+    fun encodesAllCableStitches() {
+        val step = Step(
+            id = 7, projectId = 1, name = "Cables", type = StepType.Pattern, patternType = PatternType.Cables,
+            patternRows = 1, patternColumns = 7, patternCells = "0123456", patternRepeats = 1,
+        )
+        val json = WebProtocol.encode(activeProject(listOf(project), listOf(step)))
+        assertTrue(json.contains(""""cells":"0123456""""))
+    }
+
     @Test
     fun parsesStepTaps() {
         assertEquals(WebStep(12, 1), WebProtocol.parseStep("step=12&delta=1"))

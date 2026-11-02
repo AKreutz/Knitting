@@ -271,13 +271,17 @@ function patternGrid(step) {
       if (cables) fill = done(r) ? ink : empty; else if (PALETTE[v]) fill = PALETTE[v];
       svg.append(svgEl('rect', { x, y, width: C, height: C, fill }));
       if (!cables && done(r)) svg.append(svgEl('rect', { x, y, width: C, height: C, fill: 'rgba(0,0,0,.5)' }));
-      if (cables && v < 2) {
+      if (cables && (v < 2 || v >= 4)) {
         const color = done(r) ? empty : ink, cx = x + C / 2, cy = y + C / 2, i = C * .32;
-        if (v === 1) svg.append(svgEl('circle', { cx, cy, r: C * .08, fill: color }));
-        else svg.append(svgEl('polyline', {
-          points: (x + i) + ',' + (y + i) + ' ' + cx + ',' + (y + C - i) + ' ' + (x + C - i) + ',' + (y + i),
-          fill: 'none', stroke: color, 'stroke-width': C * .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        const l = x + i, rt = x + C - i, t = y + i, b = y + C - i;
+        const vee = points => svg.append(svgEl('polyline', {
+          points, fill: 'none', stroke: color, 'stroke-width': C * .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
         }));
+        if (v === 1) svg.append(svgEl('circle', { cx, cy, r: C * .08, fill: color }));
+        else if (v === 4) svg.append(svgEl('circle', { cx, cy, r: C * .2, fill: 'none', stroke: color, 'stroke-width': C * .07 }));
+        else if (v === 5) vee(l + ',' + t + ' ' + rt + ',' + b + ' ' + rt + ',' + t);
+        else if (v === 6) vee(l + ',' + t + ' ' + l + ',' + b + ' ' + rt + ',' + t);
+        // Knit (0) is a blank cell.
       }
     }
   }
@@ -294,7 +298,7 @@ function patternGrid(step) {
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols;) {
         const v = +cells[r * cols + c];
-        if (v < 2) { c++; continue; }
+        if (v < 2 || v > 3) { c++; continue; }
         let e = c;
         while (e + 1 < cols && +cells[r * cols + e + 1] === v) e++;
         const x1 = gutter + c * C, x2 = gutter + (e + 1) * C, y = r * C;

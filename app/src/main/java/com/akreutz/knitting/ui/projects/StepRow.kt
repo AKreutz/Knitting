@@ -1,6 +1,9 @@
 package com.akreutz.knitting.ui.projects
 
 import androidx.annotation.PluralsRes
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ButtonColors
@@ -47,6 +51,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -61,6 +66,7 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.ui.theme.Spacing
+import java.io.IOException
 import java.text.NumberFormat
 
 /**
@@ -79,6 +85,8 @@ internal fun StepRow(
     /** Other pattern steps whose grid can be copied into this one; only offered while the grid is editable. */
     copyGridSources: List<Step> = emptyList(),
     onCopyGrid: ((target: Step, source: Step) -> Unit)? = null,
+    /** Called with a grid read from a text file the user picked, to replace this step's grid; only offered while the grid is editable. */
+    onImportGrid: ((Step, ImportedGrid) -> Unit)? = null,
     /** Where this step sits in a tree of steps: a branch leads to it from a line along the left edge. */
     branch: StepBranch? = null,
 ) {
@@ -167,12 +175,22 @@ internal fun StepRow(
                             storedCells = step.patternCells,
                             onCellsChange = { onPatternCellsChange?.invoke(step, it) },
                             editable = gridEditable,
-                            editActions = if (onCopyGrid != null && copyGridSources.isNotEmpty()) {
+                            editActions = if ((onCopyGrid != null && copyGridSources.isNotEmpty()) || onImportGrid != null) {
                                 {
-                                    CopyGridButton(
-                                        sources = copyGridSources,
-                                        onSelect = { onCopyGrid(step, it) },
-                                    )
+                                    FlowRow {
+                                        if (onCopyGrid != null && copyGridSources.isNotEmpty()) {
+                                            CopyGridButton(
+                                                sources = copyGridSources,
+                                                onSelect = { onCopyGrid(step, it) },
+                                            )
+                                        }
+                                        if (onImportGrid != null) {
+                                            ImportGridButton(
+                                                maxValue = step.patternType.maxCellValue(),
+                                                onImport = { onImportGrid(step, it) },
+                                            )
+                                        }
+                                    }
                                 }
                             } else {
                                 null
@@ -209,6 +227,44 @@ private val TREE_LINE_X = ICON_GLYPH_INSET + TREE_LINE_WIDTH / 2
 /** Whether a step is a pattern step with a grid size, i.e. something to show, paint or copy. */
 internal fun Step.hasGrid(): Boolean = type == StepType.Pattern && patternRows != null && patternColumns != null
 
+/**
+ * A button that lets the user pick a text file holding a grid (one line per row, one digit per cell) and
+ * hands the parsed grid to [onImport]. A file that can't be read or isn't a valid grid shows a message instead.
+ */
+@Composable
+private fun ImportGridButton(
+    maxValue: Int,
+    onImport: (ImportedGrid) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val grid = try {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
+                // A grid is at most MAX_PATTERN_SIZE rows; the extra lines leave room for blank ones.
+                parseGridLines(lines.take(MAX_PATTERN_SIZE * 4).toList(), maxValue)
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        if (grid != null) {
+            onImport(grid)
+        } else {
+            Toast.makeText(context, R.string.import_grid_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+    TextButton(onClick = { launcher.launch(arrayOf("text/*")) }, modifier = modifier) {
+        Icon(
+            Icons.Filled.FileOpen,
+            contentDescription = stringResource(R.string.import_grid),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
 /** A button that opens a menu of the steps whose grid can be copied into the current one. */
 @Composable
 private fun CopyGridButton(
@@ -219,8 +275,11 @@ private fun CopyGridButton(
     var menuOpen by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         TextButton(onClick = { menuOpen = true }) {
-            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.copy_grid_from), modifier = Modifier.padding(start = Spacing.xs))
+            Icon(
+                Icons.Filled.ContentCopy,
+                contentDescription = stringResource(R.string.copy_grid_from),
+                modifier = Modifier.size(18.dp),
+            )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             sources.forEach { source ->

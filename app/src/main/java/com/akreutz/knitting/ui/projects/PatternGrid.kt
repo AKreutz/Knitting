@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenWith
@@ -203,7 +205,14 @@ private val CableStitchLabels = listOf(
     R.string.stitch_purl,
     R.string.stitch_cross_left,
     R.string.stitch_cross_right,
+    R.string.stitch_yo,
+    R.string.stitch_ssk,
+    R.string.stitch_k2tog,
 )
+
+/** The largest value a cell of a grid of this type can hold: the last cable stitch, or the last paint color. */
+internal fun PatternType?.maxCellValue(): Int =
+    if (this == PatternType.Cables) CableStitchLabels.lastIndex else PatternPalette.lastIndex
 
 /**
  * Draws a cross stitch ([stitch] 2 is cross left `\`, 3 is cross right `/`) corner to corner of the
@@ -230,9 +239,9 @@ private fun DrawScope.drawCross(
 }
 
 /**
- * Draws cable stitch [stitch] in the square cell at [topLeft]: v knit, centered dot purl, \ cross left,
- * / cross right. Neighboring crosses are drawn together by the grid, so a grid only calls this for
- * knit and purl.
+ * Draws cable stitch [stitch] in the square cell at [topLeft]: blank knit, centered dot purl, \ cross left,
+ * / cross right, ring yarn over, left-leaning v (\|) SSK, right-leaning v (|/) K2tog. Neighboring crosses
+ * are drawn together by the grid, so a grid doesn't call this for them.
  */
 private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, color: Color) {
     val inset = cellPx * 0.32f
@@ -245,11 +254,21 @@ private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, co
     when (stitch) {
         1 -> drawCircle(color, radius = maxOf(1.5.dp.toPx(), cellPx * 0.08f), center = center)
         2, 3 -> drawCross(stitch, topLeft.x, topLeft.y, topLeft.x + cellPx, topLeft.y + cellPx, color, cellPx)
-        else -> {
-            val point = Offset(center.x, bottom)
+        4 -> drawCircle(color, radius = cellPx * 0.2f, center = center, style = Stroke(width))
+        5 -> {
+            // The point is at the bottom right; the right arm is vertical.
+            val point = Offset(right, bottom)
             drawLine(color, Offset(left, top), point, width, cap = StrokeCap.Round)
-            drawLine(color, point, Offset(right, top), width, cap = StrokeCap.Round)
+            drawLine(color, Offset(right, top), point, width, cap = StrokeCap.Round)
         }
+        6 -> {
+            // The point is at the bottom left; the left arm is vertical.
+            val point = Offset(left, bottom)
+            drawLine(color, Offset(left, top), point, width, cap = StrokeCap.Round)
+            drawLine(color, Offset(right, top), point, width, cap = StrokeCap.Round)
+        }
+        // Knit (0) is a blank cell, like in written charts.
+        else -> Unit
     }
 }
 
@@ -459,7 +478,7 @@ internal fun PatternGrid(
                                     val done = row >= rows - completedRows
                                     if (cables) {
                                         drawRect(if (done) stitchColor else emptyColor, topLeft, cell)
-                                        if (value < 2) {
+                                        if (value < 2 || value >= 4) {
                                             drawStitch(value, topLeft, cellPx, if (done) emptyColor else stitchColor)
                                         }
                                     } else {
@@ -500,7 +519,7 @@ internal fun PatternGrid(
                                     var start = 0
                                     while (start < columns) {
                                         val stitch = cells[row * columns + start]
-                                        if (stitch < '2') {
+                                        if (stitch < '2' || stitch > '3') {
                                             start++
                                             continue
                                         }
@@ -594,13 +613,15 @@ internal fun PatternGrid(
             // The tools only show while editing; a saved grid is just a picture with an Edit button.
             AnimatedVisibility(
                 visible = !saved,
+                // Takes the width left next to the Edit button, so the tools scroll when they don't fit.
+                modifier = Modifier.weight(1f, fill = false),
                 // Reveal from the left edge, so the tools appear in reading order after the Edit button.
                 enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
                 exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
             ) {
                 // The gap to the Edit button is padding inside, so it grows with the tools.
                 Row(
-                    modifier = Modifier.padding(start = Spacing.sm),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = Spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

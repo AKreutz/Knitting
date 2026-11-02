@@ -68,6 +68,13 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Replaces [step]'s grid with one read from a file: same type, new size and cells. */
+    internal fun importPatternGrid(step: Step, grid: ImportedGrid) {
+        viewModelScope.launch {
+            dao.updatePatternGrid(step.id, step.patternType, grid.rows, grid.columns, grid.cells)
+        }
+    }
+
     fun setStepProgress(step: Step, progress: Int) {
         viewModelScope.launch { counters.setProgress(step, progress) }
     }
