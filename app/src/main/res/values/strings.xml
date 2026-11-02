@@ -127,7 +127,7 @@
     <string name="step_pattern_size_hint">Up to %1$d × %1$d</string>
     <string name="copy_grid_from">Copy grid from…</string>
     <string name="import_grid">Import from file…</string>
-    <string name="import_grid_failed">Couldn\'t read a grid from that file. Use one line per row and one digit per cell, with every row the same length.</string>
+    <string name="import_grid_failed">That file isn\'t a valid grid</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Color %1$d</string>
     <string name="pattern_erase">Erase</string>
