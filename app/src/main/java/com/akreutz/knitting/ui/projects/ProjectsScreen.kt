@@ -265,7 +265,7 @@ internal fun ProjectCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                val canEdit = onEditClick != null && project.status != ProjectStatus.Finished
+                val canEdit = onEditClick != null
                 if (canEdit || onDuplicateClick != null) {
                     var menuExpanded by remember { mutableStateOf(false) }
                     Box {
