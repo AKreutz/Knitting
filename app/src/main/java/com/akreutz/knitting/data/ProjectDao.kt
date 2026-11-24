@@ -12,10 +12,10 @@ interface ProjectDao {
     @Query("SELECT * FROM projects ORDER BY id DESC")
     fun observeAll(): Flow<List<Project>>
 
-    @Query("SELECT * FROM steps ORDER BY id")
+    @Query("SELECT * FROM steps ORDER BY position, id")
     fun observeAllSteps(): Flow<List<Step>>
 
-    @Query("SELECT * FROM steps WHERE projectId = :projectId ORDER BY id")
+    @Query("SELECT * FROM steps WHERE projectId = :projectId ORDER BY position, id")
     suspend fun getSteps(projectId: Long): List<Step>
 
     @Insert
@@ -29,6 +29,9 @@ interface ProjectDao {
 
     @Delete
     suspend fun deleteStep(step: Step)
+
+    @Query("UPDATE steps SET position = :position WHERE id = :id")
+    suspend fun updateStepPosition(id: Long, position: Int)
 
     @Query("UPDATE steps SET patternCells = :patternCells WHERE id = :id")
     suspend fun updatePatternCells(id: Long, patternCells: String)

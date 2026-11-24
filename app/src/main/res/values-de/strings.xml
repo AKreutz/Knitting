@@ -71,6 +71,8 @@
     <string name="add_step">Schritt hinzufügen</string>
     <string name="project_steps">Schritte</string>
     <string name="remove_step">Schritt entfernen</string>
+    <string name="move_step_up">Schritt nach oben</string>
+    <string name="move_step_down">Schritt nach unten</string>
     <string name="add_step_title">Schritt hinzufügen</string>
     <string name="edit_step_title">Schritt bearbeiten</string>
     <string name="step_target_rows">Ziel-Reihen</string>

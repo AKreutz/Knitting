@@ -108,45 +108,58 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { dao.delete(project) }
     }
 
-    fun editProject(
+    /** Saves the project form: [steps] is the final step list in order, [removedSteps] the existing ones to delete. */
+    internal fun editProject(
         project: Project,
         name: String,
         description: String,
-        addedSteps: List<NewStep> = emptyList(),
+        steps: List<FormStep> = emptyList(),
         removedSteps: List<Step> = emptyList(),
-        editedSteps: List<Pair<Step, NewStep>> = emptyList(),
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return
         viewModelScope.launch {
             dao.updateDetails(project.id, trimmedName, description.trim().ifEmpty { null })
             removedSteps.forEach { dao.deleteStep(it) }
-            editedSteps.forEach { (old, new) ->
-                // The painted cells only stay valid while the grid keeps its type and size.
-                val sameGrid = old.type == StepType.Pattern && new.type == StepType.Pattern &&
-                    old.patternType == new.patternType &&
-                    old.patternRows == new.patternRows &&
-                    old.patternColumns == new.patternColumns
-                val updated = new.toStep(project.id).copy(
-                    id = old.id,
-                    patternCells = old.patternCells.takeIf { sameGrid },
-                )
-                // Keep the counters, but never beyond the edited targets (e.g. fewer repeats than done).
-                val progress = old.progress.coerceIn(0, updated.progressTarget() ?: 0)
-                val patternRows = updated.patternRows
-                val patternRow = if (updated.type == StepType.Pattern && patternRows != null &&
-                    (updated.trackInCm || progress < (updated.progressTarget() ?: 0))
-                ) {
-                    old.patternRow.coerceIn(0, patternRows - 1)
-                } else if (updated.usesShapingRounds() && progress < (updated.progressTarget() ?: 0)) {
-                    old.patternRow.coerceIn(0, (updated.shapingInterval ?: 1) - 1)
-                } else {
-                    0
+            steps.forEachIndexed { position, formStep ->
+                when (formStep) {
+                    is FormStep.Existing -> {
+                        val edited = formStep.edited
+                        if (edited == null) {
+                            if (formStep.step.position != position) dao.updateStepPosition(formStep.step.id, position)
+                        } else {
+                            dao.updateStep(editedStep(formStep.step, edited, project.id).copy(position = position))
+                        }
+                    }
+                    is FormStep.Added -> dao.insertStep(formStep.step.toStep(project.id).copy(position = position))
                 }
-                dao.updateStep(updated.copy(progress = progress, patternRow = patternRow))
             }
-            addedSteps.forEach { dao.insertStep(it.toStep(project.id)) }
         }
+    }
+
+    private fun editedStep(old: Step, new: NewStep, projectId: Long): Step {
+        // The painted cells only stay valid while the grid keeps its type and size.
+        val sameGrid = old.type == StepType.Pattern && new.type == StepType.Pattern &&
+            old.patternType == new.patternType &&
+            old.patternRows == new.patternRows &&
+            old.patternColumns == new.patternColumns
+        val updated = new.toStep(projectId).copy(
+            id = old.id,
+            patternCells = old.patternCells.takeIf { sameGrid },
+        )
+        // Keep the counters, but never beyond the edited targets (e.g. fewer repeats than done).
+        val progress = old.progress.coerceIn(0, updated.progressTarget() ?: 0)
+        val patternRows = updated.patternRows
+        val patternRow = if (updated.type == StepType.Pattern && patternRows != null &&
+            (updated.trackInCm || progress < (updated.progressTarget() ?: 0))
+        ) {
+            old.patternRow.coerceIn(0, patternRows - 1)
+        } else if (updated.usesShapingRounds() && progress < (updated.progressTarget() ?: 0)) {
+            old.patternRow.coerceIn(0, (updated.shapingInterval ?: 1) - 1)
+        } else {
+            0
+        }
+        return updated.copy(progress = progress, patternRow = patternRow)
     }
 
     /** Adds a new Created project named [name] with [project]'s description and a fresh copy of its steps. */
@@ -170,7 +183,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     description = description.trim().ifEmpty { null },
                 ),
             )
-            steps.forEach { dao.insertStep(it.toStep(projectId)) }
+            steps.forEachIndexed { position, step -> dao.insertStep(step.toStep(projectId).copy(position = position)) }
         }
     }
 }

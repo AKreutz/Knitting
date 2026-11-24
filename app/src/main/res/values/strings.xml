@@ -71,6 +71,8 @@
     <string name="add_step">Add step</string>
     <string name="project_steps">Steps</string>
     <string name="remove_step">Remove step</string>
+    <string name="move_step_up">Move step up</string>
+    <string name="move_step_down">Move step down</string>
     <string name="add_step_title">Add step</string>
     <string name="edit_step_title">Edit step</string>    <string name="step_target_rows">Target rows</string>
     <string name="step_name">Step name</string>

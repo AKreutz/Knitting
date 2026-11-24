@@ -71,6 +71,9 @@ data class Step(
      * since the last one. Tracked while in progress.
      */
     val patternRow: Int = 0,
+    /** Where this step sits in its project; steps are shown and worked in ascending order. */
+    @ColumnInfo(defaultValue = "0")
+    val position: Int = 0,
 )
 
 const val MM_PER_CM = 10

@@ -142,8 +142,8 @@ fun ProjectsScreen(
                 projectToDeleteId = projectToEdit.id
                 projectToEditId = null
             },
-            onConfirm = { name, description, addedSteps, removedSteps, editedSteps ->
-                viewModel.editProject(projectToEdit, name, description, addedSteps, removedSteps, editedSteps)
+            onConfirm = { name, description, steps, removedSteps ->
+                viewModel.editProject(projectToEdit, name, description, steps, removedSteps)
                 projectToEditId = null
             },
         )
@@ -152,8 +152,8 @@ fun ProjectsScreen(
     if (showAddDialog) {
         AddProjectDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, description, addedSteps, _, _ ->
-                viewModel.addProject(name, description, addedSteps)
+            onConfirm = { name, description, steps, _ ->
+                viewModel.addProject(name, description, steps.map { (it as FormStep.Added).step })
                 showAddDialog = false
             },
         )

@@ -13,6 +13,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
@@ -39,19 +42,32 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 
+/** A step in the project form, in the order shown: one that already exists (maybe edited) or one added in this form. */
+internal sealed interface FormStep {
+    data class Existing(val step: Step, val edited: NewStep? = null) : FormStep
+    data class Added(val step: NewStep) : FormStep
+}
+
+private fun FormStep.newStep(): NewStep = when (this) {
+    is FormStep.Existing -> edited ?: step.toNewStep()
+    is FormStep.Added -> step
+}
+
+private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
+    toMutableList().apply { add(to, removeAt(from)) }
+
 /**
  * The project form, used to create and to edit a project. Steps are managed here too: [existingSteps]
- * can be edited or removed and new ones added, and all changes are handed to [onConfirm] together.
+ * can be edited, reordered or removed and new ones added, and all changes are handed to [onConfirm] together.
  */
 @Composable
-fun AddProjectDialog(
+internal fun AddProjectDialog(
     onDismiss: () -> Unit,
     onConfirm: (
         name: String,
         description: String,
-        addedSteps: List<NewStep>,
+        steps: List<FormStep>,
         removedSteps: List<Step>,
-        editedSteps: List<Pair<Step, NewStep>>,
     ) -> Unit,
     initialName: String = "",
     initialDescription: String = "",
@@ -62,21 +78,16 @@ fun AddProjectDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var description by rememberSaveable { mutableStateOf(initialDescription) }
-    var addedSteps by remember { mutableStateOf(emptyList<NewStep>()) }
+    var steps by remember { mutableStateOf(existingSteps.map<Step, FormStep> { FormStep.Existing(it) }) }
     var removedSteps by remember { mutableStateOf(emptyList<Step>()) }
-    var editedSteps by remember { mutableStateOf(emptyMap<Long, NewStep>()) }
     var showAddStep by rememberSaveable { mutableStateOf(false) }
-    var stepBeingEdited by remember { mutableStateOf<StepEdit?>(null) }
-    val keptSteps = existingSteps - removedSteps.toSet()
+    var indexBeingEdited by remember { mutableStateOf<Int?>(null) }
 
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
         confirmEnabled = name.isNotBlank(),
-        onConfirm = {
-            val edited = keptSteps.mapNotNull { step -> editedSteps[step.id]?.let { step to it } }
-            onConfirm(name, description, addedSteps, removedSteps, edited)
-        },
+        onConfirm = { onConfirm(name, description, steps, removedSteps) },
         onDismiss = onDismiss,
     ) {
         FormSection(stringResource(R.string.section_details)) {
@@ -98,21 +109,18 @@ fun AddProjectDialog(
             )
         }
         FormSection(stringResource(R.string.project_steps)) {
-            keptSteps.forEach { step ->
-                val shown = editedSteps[step.id] ?: step.toNewStep()
+            steps.forEachIndexed { index, formStep ->
+                val shown = formStep.newStep()
                 FormStepRow(
                     name = shown.name.trim(),
                     type = shown.type,
-                    onClick = { stepBeingEdited = StepEdit.Existing(step) },
-                    onRemove = { removedSteps = removedSteps + step },
-                )
-            }
-            addedSteps.forEachIndexed { index, step ->
-                FormStepRow(
-                    name = step.name.trim(),
-                    type = step.type,
-                    onClick = { stepBeingEdited = StepEdit.Added(index) },
-                    onRemove = { addedSteps = addedSteps.filterIndexed { i, _ -> i != index } },
+                    onClick = { indexBeingEdited = index },
+                    onMoveUp = if (index > 0) ({ steps = steps.moved(index, index - 1) }) else null,
+                    onMoveDown = if (index < steps.lastIndex) ({ steps = steps.moved(index, index + 1) }) else null,
+                    onRemove = {
+                        (formStep as? FormStep.Existing)?.let { removedSteps = removedSteps + it.step }
+                        steps = steps.filterIndexed { i, _ -> i != index }
+                    },
                 )
             }
             OutlinedButton(onClick = { showAddStep = true }, modifier = Modifier.fillMaxWidth()) {
@@ -135,46 +143,54 @@ fun AddProjectDialog(
 
     if (showAddStep) {
         AddStepDialog(
-            stepNumber = keptSteps.size + addedSteps.size + 1,
+            stepNumber = steps.size + 1,
             onDismiss = { showAddStep = false },
             onConfirm = {
-                addedSteps = addedSteps + it
+                steps = steps + FormStep.Added(it)
                 showAddStep = false
             },
         )
     }
 
-    stepBeingEdited?.let { edit ->
-        val initial = when (edit) {
-            is StepEdit.Existing -> editedSteps[edit.step.id] ?: edit.step.toNewStep()
-            is StepEdit.Added -> addedSteps[edit.index]
+    indexBeingEdited?.let { index ->
+        val current = steps.getOrNull(index)
+        if (current == null) {
+            indexBeingEdited = null
+        } else {
+            AddStepDialog(
+                stepNumber = 0,
+                initial = current.newStep(),
+                titleRes = R.string.edit_step_title,
+                confirmRes = R.string.save,
+                onDismiss = { indexBeingEdited = null },
+                onConfirm = { updated ->
+                    steps = steps.mapIndexed { i, s ->
+                        if (i != index) {
+                            s
+                        } else {
+                            when (s) {
+                                is FormStep.Existing -> s.copy(edited = updated)
+                                is FormStep.Added -> FormStep.Added(updated)
+                            }
+                        }
+                    }
+                    indexBeingEdited = null
+                },
+            )
         }
-        AddStepDialog(
-            stepNumber = 0,
-            initial = initial,
-            titleRes = R.string.edit_step_title,
-            confirmRes = R.string.save,
-            onDismiss = { stepBeingEdited = null },
-            onConfirm = { updated ->
-                when (edit) {
-                    is StepEdit.Existing -> editedSteps = editedSteps + (edit.step.id to updated)
-                    is StepEdit.Added -> addedSteps = addedSteps.mapIndexed { i, s -> if (i == edit.index) updated else s }
-                }
-                stepBeingEdited = null
-            },
-        )
     }
 }
 
-/** The step the form is currently editing: one that already exists, or one added in this form. */
-private sealed interface StepEdit {
-    data class Existing(val step: Step) : StepEdit
-    data class Added(val index: Int) : StepEdit
-}
-
-/** A step of the form: its type icon, name and type, tappable to edit, with a button to remove it. */
+/** A step of the form: its type icon, name and type, tappable to edit, with buttons to move and remove it. */
 @Composable
-private fun FormStepRow(name: String, type: StepType, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun FormStepRow(
+    name: String,
+    type: StepType,
+    onClick: () -> Unit,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    onRemove: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
@@ -199,6 +215,10 @@ private fun FormStepRow(name: String, type: StepType, onClick: () -> Unit, onRem
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Column {
+                MoveButton(Icons.Filled.KeyboardArrowUp, R.string.move_step_up, onMoveUp)
+                MoveButton(Icons.Filled.KeyboardArrowDown, R.string.move_step_down, onMoveDown)
+            }
             IconButton(onClick = onRemove) {
                 Icon(
                     Icons.Filled.Close,
@@ -210,10 +230,17 @@ private fun FormStepRow(name: String, type: StepType, onClick: () -> Unit, onRem
     }
 }
 
+@Composable
+private fun MoveButton(icon: ImageVector, @StringRes description: Int, onClick: (() -> Unit)?) {
+    IconButton(onClick = { onClick?.invoke() }, enabled = onClick != null, modifier = Modifier.size(28.dp)) {
+        Icon(icon, contentDescription = stringResource(description), modifier = Modifier.size(20.dp))
+    }
+}
+
 @Preview
 @Composable
 fun AddProjectDialogPreview() {
     KnittingTheme {
-        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _, _ -> })
+        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _ -> })
     }
 }
