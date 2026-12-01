@@ -13,8 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.akreutz.knitting.MainActivity
 import com.akreutz.knitting.R
-import com.akreutz.knitting.data.CounterRepository
-import com.akreutz.knitting.data.KnittingDatabase
+import com.akreutz.knitting.data.DataContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +38,7 @@ class WatchCounterService : Service() {
                         if (connection.isFailure) stopSelf()
                     }
                 }
-                val counters = CounterRepository(KnittingDatabase.get(applicationContext).projectDao())
+                val counters = DataContainer.get(applicationContext).counters
                 WatchCounterController(counters.current, counters::stepCurrent, GarminLink(applicationContext)).run()
             }
         }

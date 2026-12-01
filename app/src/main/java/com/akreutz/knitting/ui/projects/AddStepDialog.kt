@@ -50,53 +50,10 @@ import com.akreutz.knitting.R
 import com.akreutz.knitting.data.MM_PER_CM
 import com.akreutz.knitting.data.PatternType
 import com.akreutz.knitting.data.RowPattern
-import com.akreutz.knitting.data.Step
+import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
-
-/** What the user entered in [AddStepDialog]; only the fields that apply to [type] are set. */
-data class NewStep(
-    val name: String,
-    val type: StepType,
-    val color: String? = null,
-    val targetRows: Int? = null,
-    val stitchCount: Int? = null,
-    val method: String? = null,
-    val needleSize: String? = null,
-    val description: String? = null,
-    val shapingCount: Int? = null,
-    val pattern: String? = null,
-    val shapingInterval: Int? = null,
-    val patternType: PatternType? = null,
-    val rowPattern: RowPattern? = null,
-    val patternRows: Int? = null,
-    val patternColumns: Int? = null,
-    val patternRepeats: Int? = null,
-    val trackInCm: Boolean = false,
-    val targetMm: Int? = null,
-)
-
-internal fun Step.toNewStep() = NewStep(
-    name = name,
-    type = type,
-    color = color,
-    targetRows = targetRows,
-    stitchCount = stitchCount,
-    method = method,
-    needleSize = needleSize,
-    description = description,
-    shapingCount = shapingCount,
-    pattern = pattern,
-    shapingInterval = shapingInterval,
-    patternType = patternType,
-    rowPattern = rowPattern,
-    patternRows = patternRows,
-    patternColumns = patternColumns,
-    patternRepeats = patternRepeats,
-    trackInCm = trackInCm,
-    targetMm = targetMm,
-)
 
 /** Largest pattern grid the user can create, so cells stay tappable. */
 internal const val MAX_PATTERN_SIZE = 50

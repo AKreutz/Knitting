@@ -13,9 +13,6 @@ abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
     companion object {
-        @Volatile
-        private var instance: KnittingDatabase? = null
-
         /** Adds the free-text description used by Special steps. */
         private val MIGRATION_19_20 = object : Migration(19, 20) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -46,11 +43,7 @@ abstract class KnittingDatabase : RoomDatabase() {
             }
         }
 
-        fun get(context: Context): KnittingDatabase =
-            instance ?: synchronized(this) {
-                instance ?: build(context).also { instance = it }
-            }
-
+        /** Opens the database; [DataContainer] holds the one the app uses. */
         internal fun build(context: Context): KnittingDatabase =
             Room.databaseBuilder(
                 context.applicationContext,

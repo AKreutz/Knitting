@@ -1,9 +1,9 @@
 package com.akreutz.knitting.data
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 
 /** A step's counters after a change. */
 data class StepCounter(val progress: Int, val patternRow: Int)
@@ -65,7 +65,15 @@ private fun Step.usesPatternRows() = type == StepType.Pattern && !trackInCm
  */
 fun Step.counterAfterStepping(delta: Int): StepCounter? =
     if (type == StepType.Pattern || usesShapingRounds()) counterAfterRowStep(delta)
-    else counterAfterSettingProgress(if (delta > 0) progress + increment() else progress - decrement())
+    else counterAfterCountStep(delta)
+
+/**
+ * The counters after one tap of the + ([delta] = 1) or - (-1) button of the step's count, or null for steps without a
+ * counter. A tap that finds the count already at its end changes nothing, so it can't restart the rows either.
+ */
+fun Step.counterAfterCountStep(delta: Int): StepCounter? =
+    counterAfterSettingProgress(if (delta > 0) progress + increment() else progress - decrement())
+        ?.let { if (it.progress == progress) StepCounter(progress, patternRow) else it }
 
 /** The step a remote control works on, together with its project. */
 data class CurrentCounter(val project: Project, val step: Step)
@@ -102,38 +110,47 @@ fun tapTarget(projects: List<Project>, steps: List<Step>, delta: Int): Step? {
     return counted.getOrNull(counted.indexOfFirst { it.id == current.id } - 1)
 }
 
-/** Changes step counters in the database; shared by the screens and anything else that drives the counters. */
-class CounterRepository(private val dao: ProjectDao) {
+/**
+ * Changes step counters in the database; shared by the screens and anything else that drives the counters. Every change
+ * is a move relative to the step as it is in the database, made in one transaction, so taps that arrive together from
+ * the app, the watch and a browser all count.
+ */
+class CounterRepository(private val db: KnittingDatabase) {
+    private val dao = db.projectDao()
+
     /** The step a remote control works on right now; emits again whenever it or its counters change. */
     val current: Flow<CurrentCounter?> =
         combine(dao.observeAll(), dao.observeAllSteps(), ::currentCounter).distinctUntilChanged()
 
-    /** Moves the current step one tap in direction [delta], reading the database fresh so a stale caller can't misfire. */
-    suspend fun stepCurrent(delta: Int) {
-        val step = tapTarget(dao.observeAll().first(), dao.observeAllSteps().first(), delta) ?: return
-        val counter = step.counterAfterStepping(delta) ?: return
-        dao.updatePatternProgress(step.id, counter.progress, counter.patternRow)
+    /** Moves the current step one tap in direction [delta]. */
+    suspend fun stepCurrent(delta: Int) = db.withTransaction {
+        val step = tapTarget(dao.getAll(), dao.getAllSteps(), delta) ?: return@withTransaction
+        save(step, step.counterAfterStepping(delta))
     }
 
     /** The active project as a remote control shows it, read fresh from the database. */
-    suspend fun active(): ActiveProject? = activeProject(dao.observeAll().first(), dao.observeAllSteps().first())
+    suspend fun active(): ActiveProject? = db.withTransaction { activeProject(dao.getAll(), dao.getAllSteps()) }
 
     /** Moves the step [stepId] of the active project one tap in direction [delta]; other steps are left alone. */
-    suspend fun stepStep(stepId: Long, delta: Int) {
-        val step = active()?.steps?.firstOrNull { it.id == stepId } ?: return
-        val counter = step.counterAfterStepping(delta) ?: return
-        dao.updatePatternProgress(step.id, counter.progress, counter.patternRow)
+    suspend fun stepStep(stepId: Long, delta: Int) = db.withTransaction {
+        val step = activeProject(dao.getAll(), dao.getAllSteps())?.steps?.firstOrNull { it.id == stepId }
+            ?: return@withTransaction
+        save(step, step.counterAfterStepping(delta))
     }
 
-    suspend fun setProgress(step: Step, progress: Int) {
-        val counter = step.counterAfterSettingProgress(progress) ?: return
-        if (step.usesPatternRows() || step.usesShapingRounds()) dao.updatePatternProgress(step.id, counter.progress, counter.patternRow)
-        else dao.updateStepProgress(step.id, counter.progress)
+    /** Moves the count of the step [stepId] one tap of its + ([delta] = 1) or - (-1) button. */
+    suspend fun stepCount(stepId: Long, delta: Int) = db.withTransaction {
+        val step = dao.getStep(stepId) ?: return@withTransaction
+        save(step, step.counterAfterCountStep(delta))
     }
 
     /** Moves a pattern step one row, or a shaping step one round. */
-    suspend fun stepPatternRow(step: Step, delta: Int) {
-        val counter = step.counterAfterRowStep(delta) ?: return
-        dao.updatePatternProgress(step.id, counter.progress, counter.patternRow)
+    suspend fun stepPatternRow(stepId: Long, delta: Int) = db.withTransaction {
+        val step = dao.getStep(stepId) ?: return@withTransaction
+        save(step, step.counterAfterRowStep(delta))
+    }
+
+    private suspend fun save(step: Step, counter: StepCounter?) {
+        if (counter != null) dao.updateCounter(step.id, counter.progress, counter.patternRow)
     }
 }

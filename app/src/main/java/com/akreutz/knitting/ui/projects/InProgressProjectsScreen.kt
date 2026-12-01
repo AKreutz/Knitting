@@ -76,7 +76,7 @@ fun InProgressProjectsScreen(
                         project = project,
                         steps = stepsByProject[project.id].orEmpty(),
                         modifier = Modifier.animateItem(),
-                        onStepProgressChange = viewModel::setStepProgress,
+                        onCountStep = viewModel::stepCount,
                         onPatternCellsChange = viewModel::setPatternCells,
                         onPatternRowStep = viewModel::stepPatternRow,
                         onResetClick = { projectToResetId = project.id },

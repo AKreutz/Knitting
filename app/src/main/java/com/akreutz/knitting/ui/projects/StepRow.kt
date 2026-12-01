@@ -78,7 +78,7 @@ import java.text.NumberFormat
 internal fun StepRow(
     step: Step,
     inProgress: Boolean,
-    onProgressChange: ((Step, Int) -> Unit)?,
+    onCountStep: ((Step, Int) -> Unit)?,
     onPatternCellsChange: ((Step, String) -> Unit)?,
     modifier: Modifier = Modifier,
     gridEditable: Boolean = !inProgress,
@@ -158,7 +158,7 @@ internal fun StepRow(
                     DetailChips(labeledDetails)
                 }
                 if (hasCounter) {
-                    StepCounter(step, onProgressChange)
+                    StepCounter(step, onCountStep)
                 }
                 if (hasGrid) {
                     // Framed so the grid reads as its own area; it is painted while planning, and in
@@ -402,18 +402,17 @@ internal fun <S> AnimatedContentTransitionScope<S>.countTransition(): ContentTra
 @Composable
 internal fun StepCounter(
     step: Step,
-    onProgressChange: ((Step, Int) -> Unit)?,
+    onCountStep: ((Step, Int) -> Unit)?,
     modifier: Modifier = Modifier,
     buttonColors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
 ) {
     val target = step.progressTarget() ?: return
     val haptics = LocalHapticFeedback.current
     // A light tick for every count, a firmer confirmation when a count reaches its target.
-    fun change(newProgress: Int) {
-        haptics.performHapticFeedback(
-            if (newProgress >= target) HapticFeedbackType.Confirm else HapticFeedbackType.SegmentTick,
-        )
-        onProgressChange?.invoke(step, newProgress)
+    fun tap(delta: Int) {
+        val reachesTarget = delta > 0 && step.progress + step.increment() >= target
+        haptics.performHapticFeedback(if (reachesTarget) HapticFeedbackType.Confirm else HapticFeedbackType.SegmentTick)
+        onCountStep?.invoke(step, delta)
     }
     if (step.type == StepType.Special) {
         val done = step.progress >= target
@@ -432,8 +431,8 @@ internal fun StepCounter(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            if (onProgressChange != null) {
-                FilledTonalButton(onClick = { change(if (done) 0 else target) }, colors = buttonColors) {
+            if (onCountStep != null) {
+                FilledTonalButton(onClick = { tap(if (done) -1 else 1) }, colors = buttonColors) {
                     CounterButtonLabel(stringResource(if (done) R.string.undo else R.string.mark_done))
                 }
             }
@@ -461,16 +460,16 @@ internal fun StepCounter(
         ) { text ->
             Text(text = text, style = MaterialTheme.typography.titleMedium)
         }
-        if (onProgressChange != null) {
+        if (onCountStep != null) {
             FilledTonalButton(
-                onClick = { change(step.progress - decrement) },
+                onClick = { tap(-1) },
                 enabled = step.progress > 0,
                 colors = buttonColors,
             ) {
                 CounterButtonLabel(stringResource(R.string.remove_count, label(decrement)))
             }
             FilledTonalButton(
-                onClick = { change(step.progress + increment) },
+                onClick = { tap(1) },
                 enabled = step.progress < target,
                 colors = buttonColors,
                 modifier = Modifier.padding(start = Spacing.sm),

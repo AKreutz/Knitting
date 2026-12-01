@@ -37,16 +37,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
+import com.akreutz.knitting.data.FormStep
+import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
-
-/** A step in the project form, in the order shown: one that already exists (maybe edited) or one added in this form. */
-internal sealed interface FormStep {
-    data class Existing(val step: Step, val edited: NewStep? = null) : FormStep
-    data class Added(val step: NewStep) : FormStep
-}
 
 private fun FormStep.newStep(): NewStep = when (this) {
     is FormStep.Existing -> edited ?: step.toNewStep()

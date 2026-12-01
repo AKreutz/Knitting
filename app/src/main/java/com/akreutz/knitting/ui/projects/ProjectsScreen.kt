@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akreutz.knitting.R
+import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
@@ -343,7 +344,7 @@ internal fun ProjectCard(
                                 step = step,
                                 // Counting happens on the in-progress screen, not here.
                                 inProgress = false,
-                                onProgressChange = null,
+                                onCountStep = null,
                                 onPatternCellsChange = onPatternCellsChange,
                                 gridEditable = true,
                                 copyGridSources = steps.filter { it.id != step.id && it.hasGrid() },

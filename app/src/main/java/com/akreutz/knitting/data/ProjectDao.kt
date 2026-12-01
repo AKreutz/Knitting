@@ -1,7 +1,6 @@
 package com.akreutz.knitting.data
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
@@ -15,6 +14,18 @@ interface ProjectDao {
     @Query("SELECT * FROM steps ORDER BY position, id")
     fun observeAllSteps(): Flow<List<Step>>
 
+    @Query("SELECT * FROM projects ORDER BY id DESC")
+    suspend fun getAll(): List<Project>
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun getProject(id: Long): Project?
+
+    @Query("SELECT * FROM steps ORDER BY position, id")
+    suspend fun getAllSteps(): List<Step>
+
+    @Query("SELECT * FROM steps WHERE id = :id")
+    suspend fun getStep(id: Long): Step?
+
     @Query("SELECT * FROM steps WHERE projectId = :projectId ORDER BY position, id")
     suspend fun getSteps(projectId: Long): List<Step>
 
@@ -27,8 +38,8 @@ interface ProjectDao {
     @Update
     suspend fun updateStep(step: Step)
 
-    @Delete
-    suspend fun deleteStep(step: Step)
+    @Query("DELETE FROM steps WHERE id = :id")
+    suspend fun deleteStep(id: Long)
 
     @Query("UPDATE steps SET position = :position WHERE id = :id")
     suspend fun updateStepPosition(id: Long, position: Int)
@@ -43,17 +54,14 @@ interface ProjectDao {
     )
     suspend fun updatePatternGrid(id: Long, patternType: PatternType?, rows: Int, columns: Int, cells: String?)
 
-    @Query("UPDATE steps SET progress = :progress WHERE id = :id")
-    suspend fun updateStepProgress(id: Long, progress: Int)
-
     @Query("UPDATE steps SET progress = :progress, patternRow = :patternRow WHERE id = :id")
-    suspend fun updatePatternProgress(id: Long, progress: Int, patternRow: Int)
+    suspend fun updateCounter(id: Long, progress: Int, patternRow: Int)
 
     @Query("UPDATE steps SET progress = 0, patternRow = 0 WHERE projectId = :projectId")
     suspend fun resetStepProgress(projectId: Long)
 
-    @Delete
-    suspend fun delete(project: Project)
+    @Query("DELETE FROM projects WHERE id = :id")
+    suspend fun delete(id: Long)
 
     @Query("UPDATE projects SET name = :name, description = :description WHERE id = :id")
     suspend fun updateDetails(id: Long, name: String, description: String?)
