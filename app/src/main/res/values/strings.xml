@@ -130,6 +130,12 @@
     <string name="copy_grid_from">Copy grid from…</string>
     <string name="import_grid">Import from file…</string>
     <string name="import_grid_failed">That file isn\'t a valid grid</string>
+    <string name="grid_loss_title">Discard part of the grid?</string>
+    <string name="grid_loss_message">This change removes painted cells from the grid.</string>
+    <string name="grid_loss_confirm">Discard</string>
+    <string name="replace_grid_title">Replace grid?</string>
+    <string name="replace_grid_message">The painted cells will be overwritten.</string>
+    <string name="replace_grid_confirm">Replace</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Color %1$d</string>
     <string name="pattern_erase">Erase</string>
@@ -141,7 +147,11 @@
     <string name="stitch_ssk">SSK (slip, slip, knit)</string>
     <string name="stitch_k2tog">K2tog (knit two together)</string>
     <string name="pattern_pan">Move grid</string>
-    <string name="pattern_save">Save</string>
+    <string name="discard_grid_title">Discard grid changes?</string>
+    <string name="discard_grid_message">What you changed in the pattern grid isn\'t saved yet.</string>
+    <string name="section_grid">Pattern grid</string>
+    <string name="grid_needs_size">Enter the rows and columns to paint the grid, or import one.</string>
+    <string name="pattern_done">Done</string>
     <string name="pattern_edit">Edit</string>
     <string name="step_progress">%1$s / %2$s</string>
     <plurals name="increases_count">

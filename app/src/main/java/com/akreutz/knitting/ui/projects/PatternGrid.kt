@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -274,7 +275,7 @@ private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, co
 
 /**
  * A rows × columns grid the user paints by tapping or dragging, with a palette underneath: colors
- * for colorwork patterns, stitch symbols for cables. A grid that is not [editable] is only shown,
+ * for colorwork patterns, stitch symbols for cables. A grid without [onCellsChange] is only shown,
  * without the palette and the Edit button. The bottom [completedRows] rows, which are knitted first,
  * are marked as done: colorwork cells are dimmed, cable cells have their colors swapped.
  */
@@ -284,13 +285,12 @@ internal fun PatternGrid(
     columns: Int,
     patternType: PatternType?,
     storedCells: String?,
-    onCellsChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    editable: Boolean = true,
+    /** Called with all cells after every tap or drag that paints; without it the grid is only shown. */
+    onCellsChange: ((String) -> Unit)? = null,
     completedRows: Int = 0,
-    /** Extra actions shown under the palette, only while the grid is being edited. */
-    editActions: (@Composable () -> Unit)? = null,
 ) {
+    val editable = onCellsChange != null
     val cables = patternType == PatternType.Cables
     val size = rows * columns
     // Painting edits this local copy so drags stay smooth; it is saved when the gesture ends.
@@ -359,7 +359,10 @@ internal fun PatternGrid(
     fun currentPan() = if (saved) Offset.Zero else clampedPan(pan)
 
     // Starts editing from the view the saved grid was showing, centered in the larger editing viewport.
+    // Leaving the form's text fields puts the keyboard away, which would cover the grid.
+    val focusManager = LocalFocusManager.current
     fun startEditing() {
+        focusManager.clearFocus()
         zoom = fitZoom
         pan = Offset((editWidth - columnAxis.extent(cellPx)) / 2f, (editHeight - rowAxis.extent(cellPx)) / 2f)
         saved = false
@@ -397,6 +400,11 @@ internal fun PatternGrid(
                 val painted = selectedTool.digitToChar()
                 if (cells[index] != painted) cells = cells.replaceRange(index, index + 1, painted.toString())
             }
+
+            // The gesture detectors outlive recompositions, so they go through these to reach the current cells
+            // instead of the ones from when they were started.
+            val currentPaint by rememberUpdatedState<(Offset) -> Unit> { paint(it) }
+            val commit by rememberUpdatedState { onCellsChange?.invoke(cells) }
 
             if (availableWidthPx > 0) {
                 Column {
@@ -446,18 +454,18 @@ internal fun PatternGrid(
                                         Modifier
                                             .pointerInput(rows, columns, cellPx, viewWidth, viewHeight) {
                                                 detectTapGestures { position ->
-                                                    paint(position)
-                                                    onCellsChange(cells)
+                                                    currentPaint(position)
+                                                    commit()
                                                 }
                                             }
                                             .pointerInput(rows, columns, cellPx, viewWidth, viewHeight) {
                                                 detectDragGestures(
-                                                    onDragStart = { paint(it) },
-                                                    onDragEnd = { onCellsChange(cells) },
-                                                    onDragCancel = { onCellsChange(cells) },
+                                                    onDragStart = { currentPaint(it) },
+                                                    onDragEnd = { commit() },
+                                                    onDragCancel = { commit() },
                                                 ) { change, _ ->
                                                     change.consume()
-                                                    paint(change.position)
+                                                    currentPaint(change.position)
                                                 }
                                             }
                                     },
@@ -577,15 +585,15 @@ internal fun PatternGrid(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Styled like the status chip on the card: outlined for Edit, filled for Save. Both labels
+            // Styled like the status chip on the card: outlined for Edit, filled for Done. Both labels
             // get the width of the longer one, so the button does not change size when it switches.
             val editLabel = stringResource(R.string.pattern_edit)
-            val saveLabel = stringResource(R.string.pattern_save)
+            val doneLabel = stringResource(R.string.pattern_done)
             val buttonTextStyle = MaterialTheme.typography.labelLarge
             val buttonTextWidth = with(density) {
                 maxOf(
                     textMeasurer.measure(editLabel, buttonTextStyle).size.width,
-                    textMeasurer.measure(saveLabel, buttonTextStyle).size.width,
+                    textMeasurer.measure(doneLabel, buttonTextStyle).size.width,
                 ).toDp()
             }
             Surface(
@@ -594,7 +602,6 @@ internal fun PatternGrid(
                     if (saved) {
                         startEditing()
                     } else {
-                        onCellsChange(cells)
                         saved = true
                     }
                 },
@@ -604,7 +611,7 @@ internal fun PatternGrid(
                 border = if (saved) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
             ) {
                 Text(
-                    text = if (saved) editLabel else saveLabel,
+                    text = if (saved) editLabel else doneLabel,
                     style = buttonTextStyle,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = Spacing.md, vertical = 6.dp),
@@ -697,7 +704,6 @@ internal fun PatternGrid(
                 }
             }
         }
-        if (editable && !saved) editActions?.invoke()
     }
 }
 

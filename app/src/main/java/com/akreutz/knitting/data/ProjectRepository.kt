@@ -83,20 +83,4 @@ class ProjectRepository(private val db: KnittingDatabase) {
     }
 
     suspend fun delete(projectId: Long) = dao.delete(projectId)
-
-    suspend fun setPatternCells(stepId: Long, cells: String) = dao.updatePatternCells(stepId, cells)
-
-    /** Gives the step [targetId] its own copy of the grid of [sourceId]: type, size and painted cells. */
-    suspend fun copyPatternGrid(targetId: Long, sourceId: Long) = db.withTransaction {
-        val source = dao.getStep(sourceId) ?: return@withTransaction
-        val rows = source.patternRows ?: return@withTransaction
-        val columns = source.patternColumns ?: return@withTransaction
-        dao.updatePatternGrid(targetId, source.patternType, rows, columns, source.patternCells)
-    }
-
-    /** Replaces the grid of the step [stepId]: same type, new size and cells. */
-    suspend fun replacePatternGrid(stepId: Long, rows: Int, columns: Int, cells: String) = db.withTransaction {
-        val step = dao.getStep(stepId) ?: return@withTransaction
-        dao.updatePatternGrid(stepId, step.patternType, rows, columns, cells)
-    }
 }

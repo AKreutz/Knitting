@@ -29,20 +29,6 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     /** Reads the database once, since [projects] starts out empty before Room has delivered anything. */
     suspend fun hasProjectInProgress(): Boolean = repository.hasProjectInProgress()
 
-    fun setPatternCells(step: Step, cells: String) {
-        viewModelScope.launch { repository.setPatternCells(step.id, cells) }
-    }
-
-    /** Gives [target] its own copy of [source]'s grid: type, size and painted cells. */
-    fun copyPatternGrid(target: Step, source: Step) {
-        viewModelScope.launch { repository.copyPatternGrid(target.id, source.id) }
-    }
-
-    /** Replaces [step]'s grid with one read from a file: same type, new size and cells. */
-    internal fun importPatternGrid(step: Step, grid: ImportedGrid) {
-        viewModelScope.launch { repository.replacePatternGrid(step.id, grid.rows, grid.columns, grid.cells) }
-    }
-
     /** Moves the step's count one tap of its + ([delta] = 1) or - (-1) button. */
     fun stepCount(step: Step, delta: Int) {
         viewModelScope.launch { counters.stepCount(step.id, delta) }

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.io.Serializable
 
 /** One step of a project. Which of the optional fields are used depends on [type]. */
 @Entity(
@@ -74,7 +75,7 @@ data class Step(
     /** Where this step sits in its project; steps are shown and worked in ascending order. */
     @ColumnInfo(defaultValue = "0")
     val position: Int = 0,
-)
+) : Serializable
 
 const val MM_PER_CM = 10
 

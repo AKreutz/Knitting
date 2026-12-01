@@ -27,7 +27,7 @@ Every project moves through three states:
 | --- | --- |
 | **Created** | Plan the project: edit its details and steps, chart pattern grids. Nothing is counted yet. |
 | **In progress** | Knit it on the *In progress* tab and count your progress. You can still edit the project. |
-| **Finished** | A completed project, stamped with its completion date. It stays in the Projects tab and can no longer be edited. |
+| **Finished** | A completed project, stamped with its completion date. It stays in the Projects tab and can still be edited. |
 
 ### Creating a project
 
@@ -56,11 +56,13 @@ A project is a list of steps, worked top to bottom. Every step has a name, an op
 | Type | What it tracks |
 | --- | --- |
 | **Cast-on** | A number of stitches, plus an optional method (e.g. long-tail) and needle size. |
-| **Increases** | A number of increases, plus an optional note on where they go (e.g. "every 4th row"). |
-| **Decreases** | A number of decreases, plus an optional note on where they go. |
+| **Increases** | A number of increases, plus an optional interval in rounds and a note on where they go (e.g. "at both edges"). |
+| **Decreases** | A number of decreases, plus an optional interval and note, like increases. |
 | **Plain rows** | A number of rows, or a length in centimeters, worked in all knit, all purl, 1K1P or 2K2P ribbing. |
 | **Pattern** | A number of repeats of a charted pattern, or a length in centimeters. See [Pattern grids](#pattern-grids). |
 | **Special** | Anything else, such as "Weave in ends". It is simply checked off. |
+
+Give increases or decreases an interval of at least 2, such as every 4 rounds, and the app also counts the rounds in between. The last round of each interval makes the increase or decrease.
 
 For plain rows and patterns you can tick **Track length in centimeters** to count the section by length instead of by rows or repeats.
 
@@ -70,18 +72,23 @@ Tap the arrow on a card's step summary to see its steps. Tap a step to see its d
 
 ### Pattern grids
 
-A pattern step has a grid of up to 50 × 50 cells that you chart while the project is still in the *Created* state. Open a pattern step on the project card and tap **Edit**, then pick a tool from the toolbar under the grid:
+A pattern step has a grid of up to 50 × 50 cells that you chart in the step form, when adding the step or later by editing it, whatever state the project is in. Enter the rows and columns, scroll down to **Pattern grid** and tap **Edit**, then pick a tool from the toolbar under the grid:
 
 <img src="docs/screenshots/pattern-editor.png" width="240" align="right" alt="Charting a cable on a pattern grid">
 
-- **Cables** patterns use four stitch symbols: **knit**, **purl**, **cross left** and **cross right**.
+- **Cables** patterns use seven stitch symbols: **knit**, **purl**, **cross left**, **cross right**, **yarn over**, **SSK** and **K2tog**.
 - **Colorwork** patterns use up to three colors, plus an eraser.
 - **Move grid** pans the grid. Pinch to zoom, which is useful for large charts.
 - Tap a cell to paint it, or drag to paint a whole row or column.
 - Heavier lines mark every 5th and 10th cell, counted from the bottom right like the axis numbers, so large charts are easy to count.
 - **Copy grid from…** reuses the grid of another step in the same project.
+- **Import from file…** reads the grid from a text file with one line per row, top row first, and one digit per cell: 0–6 for cables (in the order listed above), 0–3 for colorwork (empty and the three colors). The grid takes the file's size, up to 50 × 50.
 
-Tap **Save** when you are done. The saved grid shows which colors it uses.
+Copying and importing ask before they overwrite a painted grid. Changing the grid of a project in progress keeps your row within the repeat, as long as the grid still has that row.
+
+To resize a grid, change its rows or columns. The bottom right corner, where rows and columns are counted from, stays in place: cells are added or cropped at the top and left. Switching between cables and colorwork, or to another step type, empties the grid. The app asks first if painted cells would be lost.
+
+Tap **Done** to stop painting. The grid is stored when you save the step and then the project; closing a form with unsaved grid changes asks first. Project cards only show the grid.
 
 <br clear="right">
 

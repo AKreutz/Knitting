@@ -102,9 +102,6 @@ fun ProjectsScreen(
         onProjectDuplicateClick = {
             viewModel.duplicateProject(it, resources.getString(R.string.project_copy_name, it.name))
         },
-        onPatternCellsChange = viewModel::setPatternCells,
-        onCopyGrid = viewModel::copyPatternGrid,
-        onImportGrid = viewModel::importPatternGrid,
         modifier = modifier,
     )
 
@@ -169,9 +166,6 @@ private fun ProjectsContent(
     onProjectStartClick: (Project) -> Unit,
     onProjectEditClick: (Project) -> Unit,
     onProjectDuplicateClick: (Project) -> Unit,
-    onPatternCellsChange: (Step, String) -> Unit,
-    onCopyGrid: (Step, Step) -> Unit,
-    onImportGrid: (Step, ImportedGrid) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -202,9 +196,6 @@ private fun ProjectsContent(
                         project = project,
                         steps = stepsByProject[project.id].orEmpty(),
                         modifier = Modifier.animateItem(),
-                        onPatternCellsChange = onPatternCellsChange,
-                        onCopyGrid = onCopyGrid,
-                        onImportGrid = onImportGrid,
                         onStartClick = { onProjectStartClick(project) },
                         onEditClick = { onProjectEditClick(project) },
                         onDuplicateClick = { onProjectDuplicateClick(project) },
@@ -244,9 +235,6 @@ internal fun ProjectCard(
     onStartClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDuplicateClick: (() -> Unit)? = null,
-    onPatternCellsChange: ((Step, String) -> Unit)? = null,
-    onCopyGrid: ((target: Step, source: Step) -> Unit)? = null,
-    onImportGrid: ((Step, ImportedGrid) -> Unit)? = null,
 ) {
     Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         // The strip's color mirrors the status chip so a card's progress reads at a glance. It is
@@ -345,11 +333,6 @@ internal fun ProjectCard(
                                 // Counting happens on the in-progress screen, not here.
                                 inProgress = false,
                                 onCountStep = null,
-                                onPatternCellsChange = onPatternCellsChange,
-                                gridEditable = true,
-                                copyGridSources = steps.filter { it.id != step.id && it.hasGrid() },
-                                onCopyGrid = onCopyGrid,
-                                onImportGrid = onImportGrid,
                                 branch = stepBranchAt(index, steps.size),
                             )
                         }
@@ -494,9 +477,6 @@ private fun ProjectsContentPreview() {
             onProjectStartClick = {},
             onProjectEditClick = {},
             onProjectDuplicateClick = {},
-            onPatternCellsChange = { _, _ -> },
-            onCopyGrid = { _, _ -> },
-            onImportGrid = { _, _ -> },
         )
     }
 }

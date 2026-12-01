@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +40,7 @@ import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
@@ -48,6 +48,12 @@ import com.akreutz.knitting.ui.theme.Spacing
 private fun FormStep.newStep(): NewStep = when (this) {
     is FormStep.Existing -> edited ?: step.toNewStep()
     is FormStep.Added -> step
+}
+
+/** Whether the step's pattern grid differs from the saved one. */
+private fun FormStep.gridChanged(): Boolean = when (this) {
+    is FormStep.Existing -> edited != null && edited.paintedGrid() != step.toNewStep().paintedGrid()
+    is FormStep.Added -> step.paintedGrid() != null
 }
 
 private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
@@ -75,17 +81,19 @@ internal fun AddProjectDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var description by rememberSaveable { mutableStateOf(initialDescription) }
-    var steps by remember { mutableStateOf(existingSteps.map<Step, FormStep> { FormStep.Existing(it) }) }
-    var removedSteps by remember { mutableStateOf(emptyList<Step>()) }
+    // Saveable, so that rotating the phone does not lose painted grids.
+    var steps by rememberSaveable { mutableStateOf(existingSteps.map<Step, FormStep> { FormStep.Existing(it) }) }
+    var removedSteps by rememberSaveable { mutableStateOf(emptyList<Step>()) }
     var showAddStep by rememberSaveable { mutableStateOf(false) }
-    var indexBeingEdited by remember { mutableStateOf<Int?>(null) }
+    var indexBeingEdited by rememberSaveable { mutableStateOf<Int?>(null) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
         confirmEnabled = name.isNotBlank(),
         onConfirm = { onConfirm(name, description, steps, removedSteps) },
-        onDismiss = onDismiss,
+        onDismiss = { if (steps.any { it.gridChanged() }) confirmDiscard = true else onDismiss() },
     ) {
         FormSection(stringResource(R.string.section_details)) {
             OutlinedTextField(
@@ -138,9 +146,14 @@ internal fun AddProjectDialog(
         }
     }
 
+    if (confirmDiscard) {
+        DiscardGridChangesDialog(onDismiss = { confirmDiscard = false }, onConfirm = onDismiss)
+    }
+
     if (showAddStep) {
         AddStepDialog(
             stepNumber = steps.size + 1,
+            otherSteps = steps.map { it.newStep() },
             onDismiss = { showAddStep = false },
             onConfirm = {
                 steps = steps + FormStep.Added(it)
@@ -157,6 +170,7 @@ internal fun AddProjectDialog(
             AddStepDialog(
                 stepNumber = 0,
                 initial = current.newStep(),
+                otherSteps = steps.filterIndexed { i, _ -> i != index }.map { it.newStep() },
                 titleRes = R.string.edit_step_title,
                 confirmRes = R.string.save,
                 onDismiss = { indexBeingEdited = null },

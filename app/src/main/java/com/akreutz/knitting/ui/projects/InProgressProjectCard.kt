@@ -76,7 +76,6 @@ internal fun InProgressProjectCard(
     onResetClick: (() -> Unit)? = null,
     onFinishClick: (() -> Unit)? = null,
     onCountStep: ((Step, Int) -> Unit)? = null,
-    onPatternCellsChange: ((Step, String) -> Unit)? = null,
     onPatternRowStep: ((Step, Int) -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.medium
@@ -144,13 +143,11 @@ internal fun InProgressProjectCard(
                 steps = previous,
                 stateKey = "${project.id}-previous",
                 onCountStep = onCountStep,
-                onPatternCellsChange = onPatternCellsChange,
             )
             if (steps.isNotEmpty()) {
                 CurrentStepPanel(
                     currentStep = current,
                     onCountStep = onCountStep,
-                    onPatternCellsChange = onPatternCellsChange,
                     onPatternRowStep = onPatternRowStep,
                     modifier = Modifier.padding(top = Spacing.md),
                 )
@@ -160,7 +157,6 @@ internal fun InProgressProjectCard(
                 steps = next,
                 stateKey = "${project.id}-next",
                 onCountStep = onCountStep,
-                onPatternCellsChange = onPatternCellsChange,
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = Spacing.md),
@@ -185,7 +181,6 @@ internal fun InProgressProjectCard(
 private fun CurrentStepPanel(
     currentStep: Step?,
     onCountStep: ((Step, Int) -> Unit)?,
-    onPatternCellsChange: ((Step, String) -> Unit)?,
     onPatternRowStep: ((Step, Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -289,8 +284,6 @@ private fun CurrentStepPanel(
                         columns = columns,
                         patternType = step.patternType,
                         storedCells = step.patternCells,
-                        onCellsChange = { onPatternCellsChange?.invoke(step, it) },
-                        editable = false,
                         completedRows = step.patternRow,
                         modifier = Modifier.padding(top = Spacing.sm),
                     )
@@ -450,7 +443,6 @@ private fun CollapsibleSteps(
     steps: List<Step>,
     stateKey: String,
     onCountStep: ((Step, Int) -> Unit)?,
-    onPatternCellsChange: ((Step, String) -> Unit)?,
 ) {
     var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
     Row(
@@ -480,7 +472,6 @@ private fun CollapsibleSteps(
                     step = step,
                     inProgress = true,
                     onCountStep = onCountStep,
-                    onPatternCellsChange = onPatternCellsChange,
                     modifier = Modifier.padding(top = Spacing.sm),
                 )
             }

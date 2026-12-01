@@ -77,6 +77,6 @@ bottom row (the chart's bottom row is knitted first and is the last line):
 1002201
 ```
 
-The user imports the result in the app: open the project, expand the pattern step, tap Edit, then the import icon
-under the palette. A grid that doesn't parse is rejected with a message, so check the format before handing it over.
+The user imports the result in the app: edit the project, open the pattern step and tap "Import from file…" in its
+"Pattern grid" section, then save the step and the project. A grid that doesn't parse is rejected with a message, so check the format before handing it over.
 Do not run or install the app on the user's phone to test it unless they ask.

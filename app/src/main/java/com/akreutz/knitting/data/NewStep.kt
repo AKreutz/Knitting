@@ -1,5 +1,7 @@
 package com.akreutz.knitting.data
 
+import java.io.Serializable
+
 /** What the user entered in the step form; only the fields that apply to [type] are set. */
 data class NewStep(
     val name: String,
@@ -18,9 +20,10 @@ data class NewStep(
     val patternRows: Int? = null,
     val patternColumns: Int? = null,
     val patternRepeats: Int? = null,
+    val patternCells: String? = null,
     val trackInCm: Boolean = false,
     val targetMm: Int? = null,
-)
+) : Serializable
 
 fun Step.toNewStep() = NewStep(
     name = name,
@@ -39,6 +42,7 @@ fun Step.toNewStep() = NewStep(
     patternRows = patternRows,
     patternColumns = patternColumns,
     patternRepeats = patternRepeats,
+    patternCells = patternCells,
     trackInCm = trackInCm,
     targetMm = targetMm,
 )
@@ -61,30 +65,25 @@ fun NewStep.toStep(projectId: Long) = Step(
     patternRows = patternRows,
     patternColumns = patternColumns,
     patternRepeats = patternRepeats,
+    patternCells = patternCells,
     trackInCm = trackInCm,
     targetMm = targetMm,
 )
 
 /** A step in the project form, in the order shown: one that already exists (maybe edited) or one added in this form. */
-sealed interface FormStep {
+sealed interface FormStep : Serializable {
     data class Existing(val step: Step, val edited: NewStep? = null) : FormStep
     data class Added(val step: NewStep) : FormStep
 }
 
 /**
- * This step redefined as [new], keeping its identity, its position and what is still valid of its counters and grid.
+ * This step redefined as [new], grid included, keeping its identity, its position and what is still valid of its counters.
  * Must be called on the step as it is in the database, as its counters may have moved since a form showed it.
  */
 fun Step.withDefinition(new: NewStep): Step {
-    // The painted cells only stay valid while the grid keeps its type and size.
-    val sameGrid = type == StepType.Pattern && new.type == StepType.Pattern &&
-        patternType == new.patternType &&
-        patternRows == new.patternRows &&
-        patternColumns == new.patternColumns
     val updated = new.toStep(projectId).copy(
         id = id,
         position = position,
-        patternCells = patternCells.takeIf { sameGrid },
     )
     // Keep the counters, but never beyond the edited targets (e.g. fewer repeats than done).
     val target = updated.progressTarget() ?: 0

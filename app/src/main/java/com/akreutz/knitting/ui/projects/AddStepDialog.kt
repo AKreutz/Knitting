@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,7 +53,9 @@ import com.akreutz.knitting.data.MM_PER_CM
 import com.akreutz.knitting.data.PatternType
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 
@@ -89,6 +93,8 @@ fun AddStepDialog(
     onConfirm: (NewStep) -> Unit,
     /** Set to edit an existing step: the form starts with its values. */
     initial: NewStep? = null,
+    /** The project's other steps; the grids of the pattern steps among them can be copied. */
+    otherSteps: List<NewStep> = emptyList(),
     @StringRes titleRes: Int = R.string.add_step_title,
     @StringRes confirmRes: Int = R.string.add,
 ) {
@@ -123,6 +129,12 @@ fun AddStepDialog(
         val c = gridColumns.toIntOrNull()?.takeIf { it in 1..max }
         if (r != null && c != null) r to c else null
     }
+    // The grid as last painted, copied or imported. It is kept as it is while the type or size fields change and only
+    // fitted to them for showing and saving, so typing "12" over "10" does not crop it to one row on the way.
+    val initialGrid = remember(initial) { initial?.paintedGrid() }
+    var grid by rememberSaveable { mutableStateOf(initialGrid) }
+    val cells = gridSize?.let { (r, c) -> grid?.cellsFor(patternType, r, c) }
+    val gridChanged = grid?.takeIf { it.paintedCount > 0 } != initialGrid
     val newStep = when (type) {
         StepType.Pattern -> gridSize?.let { (r, c) ->
             val length = if (trackInCm) lengthMm else repeats?.takeIf { it > 0 }
@@ -134,6 +146,7 @@ fun AddStepDialog(
                     patternRows = r,
                     patternColumns = c,
                     patternRepeats = if (trackInCm) null else it,
+                    patternCells = cells,
                     trackInCm = trackInCm,
                     targetMm = if (trackInCm) it else null,
                 )
@@ -176,13 +189,33 @@ fun AddStepDialog(
     }?.copy(color = color.trim().ifEmpty { null })
 
     val hasLength = type == StepType.Pattern || type == StepType.PlainRows
+    var confirmGridLoss by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    // A copied or imported grid that waits for the user to agree to overwriting what is painted.
+    var pendingGrid by rememberSaveable { mutableStateOf<PaintedGrid?>(null) }
+
+    fun useGrid(new: PaintedGrid) {
+        patternType = new.type
+        gridRows = new.rows.toString()
+        gridColumns = new.columns.toString()
+        grid = new
+    }
+
+    fun replaceGrid(new: PaintedGrid) {
+        if ((grid?.paintedCount ?: 0) > 0) pendingGrid = new else useGrid(new)
+    }
 
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
         confirmEnabled = name.isNotBlank() && newStep != null,
-        onConfirm = { newStep?.let(onConfirm) },
-        onDismiss = onDismiss,
+        onConfirm = {
+            newStep?.let { step ->
+                val kept = step.patternCells?.count { it != '0' } ?: 0
+                if (kept < (grid?.paintedCount ?: 0)) confirmGridLoss = true else onConfirm(step)
+            }
+        },
+        onDismiss = { if (gridChanged) confirmDiscard = true else onDismiss() },
     ) {
         OutlinedTextField(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -339,7 +372,102 @@ fun AddStepDialog(
                 }
             }
         }
+        if (type == StepType.Pattern) {
+            FormSection(stringResource(R.string.section_grid)) {
+                FlowRow {
+                    val sources = otherSteps.filter { it.patternRows != null && it.patternColumns != null }
+                    if (sources.isNotEmpty()) {
+                        CopyGridButton(sources = sources, onSelect = { source ->
+                            val sourceRows = source.patternRows ?: return@CopyGridButton
+                            val sourceColumns = source.patternColumns ?: return@CopyGridButton
+                            val blank = PaintedGrid(
+                                source.patternType ?: patternType,
+                                sourceRows,
+                                sourceColumns,
+                                "0".repeat(sourceRows * sourceColumns),
+                            )
+                            replaceGrid(source.paintedGrid() ?: blank)
+                        })
+                    }
+                    ImportGridButton(
+                        maxValue = patternType.maxCellValue(),
+                        onImport = { replaceGrid(PaintedGrid(patternType, it.rows, it.columns, it.cells)) },
+                    )
+                }
+                if (gridSize != null) {
+                    val (r, c) = gridSize
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        // Each type has its own tools, so changing it must not keep the selected one.
+                        key(patternType) {
+                            PatternGrid(
+                                rows = r,
+                                columns = c,
+                                patternType = patternType,
+                                storedCells = cells,
+                                onCellsChange = { grid = PaintedGrid(patternType, r, c, it) },
+                                modifier = Modifier.padding(Spacing.md),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.grid_needs_size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
+
+    pendingGrid?.let { new ->
+        ConfirmDialog(
+            icon = Icons.Filled.Grid4x4,
+            title = stringResource(R.string.replace_grid_title),
+            message = stringResource(R.string.replace_grid_message),
+            confirmLabel = stringResource(R.string.replace_grid_confirm),
+            onDismiss = { pendingGrid = null },
+            onConfirm = {
+                pendingGrid = null
+                useGrid(new)
+            },
+        )
+    }
+
+    if (confirmDiscard) {
+        DiscardGridChangesDialog(onDismiss = { confirmDiscard = false }, onConfirm = onDismiss)
+    }
+
+    if (confirmGridLoss) {
+        ConfirmDialog(
+            icon = Icons.Filled.Grid4x4,
+            title = stringResource(R.string.grid_loss_title),
+            message = stringResource(R.string.grid_loss_message),
+            confirmLabel = stringResource(R.string.grid_loss_confirm),
+            onDismiss = { confirmGridLoss = false },
+            onConfirm = {
+                confirmGridLoss = false
+                newStep?.let(onConfirm)
+            },
+        )
+    }
+}
+
+/** Asks before a form is closed with changes to a pattern grid that are not saved yet. */
+@Composable
+internal fun DiscardGridChangesDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    ConfirmDialog(
+        icon = Icons.Filled.Grid4x4,
+        title = stringResource(R.string.discard_grid_title),
+        message = stringResource(R.string.discard_grid_message),
+        confirmLabel = stringResource(R.string.grid_loss_confirm),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    )
 }
 
 internal fun StepType.icon(): ImageVector = when (this) {

@@ -11,7 +11,12 @@ import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.toNewStep
+import java.io.ByteArrayOutputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -142,7 +147,7 @@ class RepositoryTest {
     }
 
     @Test
-    fun editClampsCountersAndKeepsTheGridOnlyAtTheSameSize() = runBlocking {
+    fun editClampsCountersAndSavesTheGrid() = runBlocking {
         val projectId = project()
         val id = dao.insertStep(pattern(projectId, progress = 4, patternRow = 1))
         val shown = dao.getStep(id)!!
@@ -150,8 +155,58 @@ class RepositoryTest {
         val clamped = dao.getStep(id)!!
         assertEquals(3 to 0, clamped.progress to clamped.patternRow)
         assertEquals("0123", clamped.patternCells)
-        projects.edit(projectId, "S", "", listOf(FormStep.Existing(clamped, clamped.toNewStep().copy(patternRows = 3))))
-        assertNull(dao.getStep(id)?.patternCells)
+        val painted = clamped.toNewStep().copy(patternRows = 1, patternColumns = 3, patternCells = "010")
+        projects.edit(projectId, "S", "", listOf(FormStep.Existing(clamped, painted)))
+        val step = dao.getStep(id)!!
+        assertEquals(Triple(1, 3, "010"), Triple(step.patternRows, step.patternColumns, step.patternCells))
+    }
+
+    @Test
+    fun editingTheGridKeepsTheRowUnlessItIsCropped() = runBlocking {
+        val projectId = project()
+        val id = dao.insertStep(pattern(projectId, progress = 1, patternRow = 1))
+        val shown = dao.getStep(id)!!
+        val repainted = shown.toNewStep().copy(patternCells = "3210")
+        projects.edit(projectId, "S", "", listOf(FormStep.Existing(shown, repainted)))
+        assertEquals("3210" to 1, dao.getStep(id)!!.let { it.patternCells to it.patternRow })
+        val cropped = repainted.copy(patternRows = 1, patternCells = "10")
+        projects.edit(projectId, "S", "", listOf(FormStep.Existing(shown, cropped)))
+        assertEquals("10" to 0, dao.getStep(id)!!.let { it.patternCells to it.patternRow })
+    }
+
+    @Test
+    fun addedStepsKeepTheirGrid() = runBlocking {
+        projects.add("Hat", "", listOf(pattern(0).toNewStep()))
+        assertEquals("0123", dao.getAllSteps().single().patternCells)
+    }
+
+    @Test
+    fun gridsResizeFromTheBottomRight() {
+        val grid = PaintedGrid(PatternType.Cables, 2, 2, "0123")
+        assertEquals("0123", grid.cellsFor(PatternType.Cables, 2, 2))
+        assertEquals("000123", grid.cellsFor(PatternType.Cables, 3, 2))
+        assertEquals("001023", grid.cellsFor(PatternType.Cables, 2, 3))
+        assertEquals("3", grid.cellsFor(PatternType.Cables, 1, 1))
+        assertNull(grid.cellsFor(PatternType.Colorwork, 2, 2))
+        assertEquals(3, grid.paintedCount)
+    }
+
+    @Test
+    fun aStepHasAPaintedGridOnlyWithPaintedCells() {
+        val step = pattern(1).toNewStep()
+        assertEquals(PaintedGrid(PatternType.Cables, 2, 2, "0123"), step.paintedGrid())
+        assertNull(step.copy(patternCells = "0000").paintedGrid())
+        assertNull(step.copy(patternCells = null).paintedGrid())
+        assertNull(step.copy(patternCells = "012").paintedGrid())
+        assertNull(step.copy(type = StepType.Special).paintedGrid())
+    }
+
+    @Test
+    fun formStepsSurviveSerialization() {
+        val step = pattern(1)
+        val steps = listOf(FormStep.Existing(step, step.toNewStep()), FormStep.Added(step.toNewStep()))
+        val bytes = ByteArrayOutputStream().also { ObjectOutputStream(it).writeObject(ArrayList(steps)) }.toByteArray()
+        assertEquals(steps, ObjectInputStream(bytes.inputStream()).readObject())
     }
 
     @Test
@@ -199,22 +254,6 @@ class RepositoryTest {
         projects.setStatus(projectId, ProjectStatus.Created)
         assertNull(dao.getProject(projectId)?.startedAt)
         assertEquals(0, dao.getStep(id)?.progress)
-    }
-
-    @Test
-    fun copiedAndImportedGridsRestartTheRow() = runBlocking {
-        val projectId = project()
-        val source = dao.insertStep(pattern(projectId))
-        val target = dao.insertStep(
-            pattern(projectId, patternRow = 1).copy(patternType = PatternType.Colorwork, patternCells = null),
-        )
-        projects.copyPatternGrid(target, source)
-        val copied = dao.getStep(target)!!
-        assertEquals(Triple(PatternType.Cables, "0123", 0), Triple(copied.patternType, copied.patternCells, copied.patternRow))
-        projects.replacePatternGrid(target, 1, 3, "010")
-        val imported = dao.getStep(target)!!
-        assertEquals(Triple(1, 3, "010"), Triple(imported.patternRows, imported.patternColumns, imported.patternCells))
-        assertEquals(PatternType.Cables, imported.patternType)
     }
 
     @Test

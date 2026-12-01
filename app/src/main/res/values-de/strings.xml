@@ -131,6 +131,12 @@
     <string name="copy_grid_from">Raster kopieren von…</string>
     <string name="import_grid">Aus Datei importieren…</string>
     <string name="import_grid_failed">Das ist keine gültige Rasterdatei</string>
+    <string name="grid_loss_title">Teil des Rasters verwerfen?</string>
+    <string name="grid_loss_message">Diese Änderung entfernt ausgefüllte Felder aus dem Raster.</string>
+    <string name="grid_loss_confirm">Verwerfen</string>
+    <string name="replace_grid_title">Raster ersetzen?</string>
+    <string name="replace_grid_message">Die ausgefüllten Felder werden überschrieben.</string>
+    <string name="replace_grid_confirm">Ersetzen</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Farbe %1$d</string>
     <string name="pattern_erase">Löschen</string>
@@ -142,7 +148,11 @@
     <string name="stitch_ssk">Abheben, abheben, rechts zusammenstricken</string>
     <string name="stitch_k2tog">Zwei rechts zusammenstricken</string>
     <string name="pattern_pan">Raster verschieben</string>
-    <string name="pattern_save">Speichern</string>
+    <string name="discard_grid_title">Rasteränderungen verwerfen?</string>
+    <string name="discard_grid_message">Deine Änderungen am Raster sind noch nicht gespeichert.</string>
+    <string name="section_grid">Musterraster</string>
+    <string name="grid_needs_size">Gib Reihen und Spalten ein, um das Raster auszufüllen, oder importiere eines.</string>
+    <string name="pattern_done">Fertig</string>
     <string name="pattern_edit">Bearbeiten</string>
     <string name="step_progress">%1$s / %2$s</string>
     <plurals name="increases_count">
