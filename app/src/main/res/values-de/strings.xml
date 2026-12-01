@@ -112,9 +112,6 @@
         <item quantity="one">%1$d Abnahme</item>
         <item quantity="other">%1$d Abnahmen</item>
     </plurals>
-    <string name="step_pattern_type">Mustertyp</string>
-    <string name="pattern_type_cables">Zopfmuster</string>
-    <string name="pattern_type_colorwork">Farbmuster</string>
     <string name="step_row_pattern">Muster</string>
     <string name="row_pattern_all_knit">Alle rechts</string>
     <string name="row_pattern_all_purl">Alle links</string>
@@ -139,7 +136,14 @@
     <string name="replace_grid_confirm">Ersetzen</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Farbe %1$d</string>
-    <string name="pattern_erase">Löschen</string>
+    <string name="pattern_no_color">Keine Farbe</string>
+    <string name="add_color">Farbe hinzufügen</string>
+    <string name="add_color_name">Farbe</string>
+    <string name="add_color_hint">Zum Beispiel „marine“ oder „hellgrün“</string>
+    <string name="add_color_unknown">Diese Farbe ist nicht bekannt</string>
+    <string name="grid_layer">Ebene</string>
+    <string name="grid_layer_stitches">Maschen</string>
+    <string name="grid_layer_colors">Farben</string>
     <string name="stitch_knit">Rechts</string>
     <string name="stitch_purl">Links</string>
     <string name="stitch_cross_left">Nach links kreuzen</string>
@@ -147,6 +151,12 @@
     <string name="stitch_yo">Umschlag</string>
     <string name="stitch_ssk">Abheben, abheben, rechts zusammenstricken</string>
     <string name="stitch_k2tog">Zwei rechts zusammenstricken</string>
+    <string name="stitch_none">Keine Masche</string>
+    <string name="stitch_m1l">Zunahme nach links (M1L)</string>
+    <string name="stitch_m1r">Zunahme nach rechts (M1R)</string>
+    <string name="stitch_k_tbl">Rechts verschränkt</string>
+    <string name="stitch_p_tbl">Links verschränkt</string>
+    <string name="stitch_special">Spezial</string>
     <string name="pattern_pan">Raster verschieben</string>
     <string name="discard_grid_title">Rasteränderungen verwerfen?</string>
     <string name="discard_grid_message">Deine Änderungen am Raster sind noch nicht gespeichert.</string>

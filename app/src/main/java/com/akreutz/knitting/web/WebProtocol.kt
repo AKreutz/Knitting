@@ -23,7 +23,8 @@ data class WebStep(val stepId: Long, val delta: Int)
  * "type", "prog", "max", "inc", "dec", "current", "done"}]}`, plus
  * `"color"`, `"shade"` (`#rrggbb`, only for a color name the app knows), `"rowPattern"` and `"details"` (`{"k": method, needle,
  * shaping or description, "v": the entered text}`)
- * where the step has them, `"cols"`, `"ptype"` and `"cells"` (as stored in the step) on a pattern step with a grid,
+ * where the step has them, `"cols"` on a pattern step with a grid, with its `"stitches"` and `"colors"` as stored in the step and the shades of
+ * its added colors as `"customColors"`,
  * `"row"` and `"rows"` on pattern steps, `"round"` and `"every"` (rounds since the last one, and the interval) on
  * increases and decreases worked every few rounds, and `"cm": true` when the counts are millimeters; `{"project": null}` when no
  * project is in progress. `inc` and `dec` are how much one tap adds or removes, as for the watch.
@@ -61,8 +62,16 @@ object WebProtocol {
             fields += """"rows":$rows"""
             if (rows > 0 && columns > 0) {
                 fields += """"cols":$columns"""
-                step.patternType?.let { fields += """"ptype":${quote(it.name)}""" }
-                step.patternCells?.takeIf { it.length == rows * columns }?.let { fields += """"cells":${quote(it)}""" }
+                val size = rows * columns
+                step.patternStitches?.takeIf { it.length == size }?.let { fields += """"stitches":${quote(it)}""" }
+                step.patternColors?.takeIf { it.length == size }?.let { fields += """"colors":${quote(it)}""" }
+                step.patternCustomColors?.let { names ->
+                    // Every color keeps its place, as the cells refer to them by it.
+                    val shades = names.split("\n").joinToString(",") { name ->
+                        yarnColorOrNull(name)?.let { quote(hex(it)) } ?: "null"
+                    }
+                    fields += """"customColors":[$shades]"""
+                }
             }
         }
         if (step.usesShapingRounds()) {

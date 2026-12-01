@@ -282,8 +282,9 @@ private fun CurrentStepPanel(
                     PatternGrid(
                         rows = rows,
                         columns = columns,
-                        patternType = step.patternType,
-                        storedCells = step.patternCells,
+                        storedStitches = step.patternStitches,
+                        storedColors = step.patternColors,
+                        storedCustomColors = step.patternCustomColors,
                         completedRows = step.patternRow,
                         modifier = Modifier.padding(top = Spacing.sm),
                     )

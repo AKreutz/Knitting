@@ -150,8 +150,9 @@ internal fun StepRow(
                         PatternGrid(
                             rows = rows,
                             columns = columns,
-                            patternType = step.patternType,
-                            storedCells = step.patternCells,
+                            storedStitches = step.patternStitches,
+                            storedColors = step.patternColors,
+                            storedCustomColors = step.patternCustomColors,
                             modifier = Modifier.padding(Spacing.md),
                         )
                     }
@@ -254,15 +255,11 @@ private fun DetailChips(details: List<StepDetail>, modifier: Modifier = Modifier
     }
 }
 
-/** The stitch pattern or pattern type and the target of a step, as details to show once it is expanded. */
+/** The stitch pattern and the target of a step, as details to show once it is expanded. */
 @Composable
 private fun Step.targetDetails(): List<StepDetail> {
     val target = progressTarget()
-    val kind = if (type == StepType.Pattern) {
-        patternType?.let { StepDetail(R.string.step_pattern_type, stringResource(it.labelRes())) }
-    } else {
-        rowPattern?.let { StepDetail(R.string.step_row_pattern, stringResource(it.labelRes())) }
-    }
+    val kind = rowPattern?.let { StepDetail(R.string.step_row_pattern, stringResource(it.labelRes())) }
     // A step that is only checked off has no amount to show.
     val amount = (target ?: targetRows)?.takeIf { unitRes() != null }
         ?.let { StepDetail(if (trackInCm) R.string.detail_target_length else R.string.detail_target_count, amountText(it)) }

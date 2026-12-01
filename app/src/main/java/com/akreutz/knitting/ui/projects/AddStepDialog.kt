@@ -33,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,7 +49,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.MM_PER_CM
-import com.akreutz.knitting.data.PatternType
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.PaintedGrid
@@ -61,12 +59,6 @@ import com.akreutz.knitting.ui.theme.Spacing
 
 /** Largest pattern grid the user can create, so cells stay tappable. */
 internal const val MAX_PATTERN_SIZE = 50
-
-@StringRes
-internal fun PatternType.labelRes(): Int = when (this) {
-    PatternType.Cables -> R.string.pattern_type_cables
-    PatternType.Colorwork -> R.string.pattern_type_colorwork
-}
 
 @StringRes
 internal fun RowPattern.labelRes(): Int = when (this) {
@@ -110,7 +102,6 @@ fun AddStepDialog(
     var shapingCount by rememberSaveable { mutableStateOf(initial?.shapingCount?.toString().orEmpty()) }
     var pattern by rememberSaveable { mutableStateOf(initial?.pattern.orEmpty()) }
     var shapingInterval by rememberSaveable { mutableStateOf(initial?.shapingInterval?.toString().orEmpty()) }
-    var patternType by rememberSaveable { mutableStateOf(initial?.patternType ?: PatternType.Cables) }
     var rowPattern by rememberSaveable { mutableStateOf(initial?.rowPattern ?: RowPattern.AllKnit) }
     var gridRows by rememberSaveable { mutableStateOf(initial?.patternRows?.toString().orEmpty()) }
     var gridColumns by rememberSaveable { mutableStateOf(initial?.patternColumns?.toString().orEmpty()) }
@@ -129,12 +120,13 @@ fun AddStepDialog(
         val c = gridColumns.toIntOrNull()?.takeIf { it in 1..max }
         if (r != null && c != null) r to c else null
     }
-    // The grid as last painted, copied or imported. It is kept as it is while the type or size fields change and only
+    // The grid as last painted, copied or imported. It is kept as it is while the size fields change and only
     // fitted to them for showing and saving, so typing "12" over "10" does not crop it to one row on the way.
     val initialGrid = remember(initial) { initial?.paintedGrid() }
     var grid by rememberSaveable { mutableStateOf(initialGrid) }
-    val cells = gridSize?.let { (r, c) -> grid?.cellsFor(patternType, r, c) }
-    val gridChanged = grid?.takeIf { it.paintedCount > 0 } != initialGrid
+    val fittedGrid = gridSize?.let { (r, c) -> grid?.resizedTo(r, c) }
+    val savedGrid = fittedGrid?.withoutUnusedColors()
+    val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
     val newStep = when (type) {
         StepType.Pattern -> gridSize?.let { (r, c) ->
             val length = if (trackInCm) lengthMm else repeats?.takeIf { it > 0 }
@@ -142,11 +134,12 @@ fun AddStepDialog(
                 NewStep(
                     name = name,
                     type = type,
-                    patternType = patternType,
                     patternRows = r,
                     patternColumns = c,
                     patternRepeats = if (trackInCm) null else it,
-                    patternCells = cells,
+                    patternStitches = savedGrid?.storedStitches,
+                    patternColors = savedGrid?.storedColors,
+                    patternCustomColors = savedGrid?.storedCustomColors,
                     trackInCm = trackInCm,
                     targetMm = if (trackInCm) it else null,
                 )
@@ -195,7 +188,6 @@ fun AddStepDialog(
     var pendingGrid by rememberSaveable { mutableStateOf<PaintedGrid?>(null) }
 
     fun useGrid(new: PaintedGrid) {
-        patternType = new.type
         gridRows = new.rows.toString()
         gridColumns = new.columns.toString()
         grid = new
@@ -211,7 +203,7 @@ fun AddStepDialog(
         confirmEnabled = name.isNotBlank() && newStep != null,
         onConfirm = {
             newStep?.let { step ->
-                val kept = step.patternCells?.count { it != '0' } ?: 0
+                val kept = step.paintedGrid()?.paintedCount ?: 0
                 if (kept < (grid?.paintedCount ?: 0)) confirmGridLoss = true else onConfirm(step)
             }
         },
@@ -239,14 +231,6 @@ fun AddStepDialog(
             )
             when (type) {
                 StepType.Pattern -> {
-                    EnumDropdown(
-                        labelRes = R.string.step_pattern_type,
-                        selected = patternType,
-                        options = PatternType.entries,
-                        optionLabelRes = PatternType::labelRes,
-                        onSelect = { patternType = it },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     // Entered as "rows × columns", side by side.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -380,19 +364,11 @@ fun AddStepDialog(
                         CopyGridButton(sources = sources, onSelect = { source ->
                             val sourceRows = source.patternRows ?: return@CopyGridButton
                             val sourceColumns = source.patternColumns ?: return@CopyGridButton
-                            val blank = PaintedGrid(
-                                source.patternType ?: patternType,
-                                sourceRows,
-                                sourceColumns,
-                                "0".repeat(sourceRows * sourceColumns),
-                            )
+                            val blank = PaintedGrid.of(sourceRows, sourceColumns, stitches = null, colors = null)
                             replaceGrid(source.paintedGrid() ?: blank)
                         })
                     }
-                    ImportGridButton(
-                        maxValue = patternType.maxCellValue(),
-                        onImport = { replaceGrid(PaintedGrid(patternType, it.rows, it.columns, it.cells)) },
-                    )
+                    ImportGridButton(onImport = { replaceGrid(it) })
                 }
                 if (gridSize != null) {
                     val (r, c) = gridSize
@@ -401,17 +377,15 @@ fun AddStepDialog(
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        // Each type has its own tools, so changing it must not keep the selected one.
-                        key(patternType) {
-                            PatternGrid(
-                                rows = r,
-                                columns = c,
-                                patternType = patternType,
-                                storedCells = cells,
-                                onCellsChange = { grid = PaintedGrid(patternType, r, c, it) },
-                                modifier = Modifier.padding(Spacing.md),
-                            )
-                        }
+                        PatternGrid(
+                            rows = r,
+                            columns = c,
+                            storedStitches = fittedGrid?.storedStitches,
+                            storedColors = fittedGrid?.storedColors,
+                            storedCustomColors = fittedGrid?.storedCustomColors,
+                            onCellsChange = { grid = it },
+                            modifier = Modifier.padding(Spacing.md),
+                        )
                     }
                 } else {
                     Text(

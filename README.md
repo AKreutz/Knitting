@@ -1,6 +1,6 @@
 # Knitting
 
-An Android app for planning knitting projects and keeping your place while you knit them. Break a project into steps, chart cable or colorwork patterns, then count stitches, rows and pattern repeats as you go.
+An Android app for planning knitting projects and keeping your place while you knit them. Break a project into steps, chart cable and colorwork patterns, then count stitches, rows and pattern repeats as you go.
 
 <p align="center">
   <img src="docs/screenshots/projects-list.png" width="240" alt="The project list">
@@ -76,17 +76,19 @@ A pattern step has a grid of up to 50 × 50 cells that you chart in the step for
 
 <img src="docs/screenshots/pattern-editor.png" width="240" align="right" alt="Charting a cable on a pattern grid">
 
-- **Cables** patterns use seven stitch symbols: **knit**, **purl**, **cross left**, **cross right**, **yarn over**, **SSK** and **K2tog**.
-- **Colorwork** patterns use up to three colors, plus an eraser.
+- Every cell has a stitch and a color, and you paint them independently, so you can chart cables, colorwork or both in one grid. Choose the layer to paint, **Stitches** or **Colors**, from the menu next to **Done**; the tools of that layer are shown below it.
+- The **stitches** are **knit** (the blank default), **purl**, **cross left**, **cross right**, **yarn over**, **SSK**, **K2tog**, **no stitch** (a gray cell, for charts whose stitch count changes), **M1L**, **M1R**, knit and purl through the back loop (**K tbl**, **P tbl**) and **special**, for any stitch without a symbol of its own, such as the Estonian Kihnu vits.
+- The **colors** go behind the symbols. There are three to start with, and **No color** takes a cell's color away.
+- **Add color** takes the name of a yarn color, in English or German, and adds its shade to the grid's colors. Added colors are kept with the step as long as a cell uses them.
 - **Move grid** pans the grid. Pinch to zoom, which is useful for large charts.
 - Tap a cell to paint it, or drag to paint a whole row or column.
 - Heavier lines mark every 5th and 10th cell, counted from the bottom right like the axis numbers, so large charts are easy to count.
 - **Copy grid from…** reuses the grid of another step in the same project.
-- **Import from file…** reads the grid from a text file with one line per row, top row first, and one digit per cell: 0–6 for cables (in the order listed above), 0–3 for colorwork (empty and the three colors). The grid takes the file's size, up to 50 × 50.
+- **Import from file…** reads the grid from a text file of up to 50 × 50 cells, with one line per row, top row first, and one digit per cell. Stitches are 0–9 and then A–C, in the order listed above. A line `colors` after them starts a second block of the same size with the colors: 0 for none, 1–3 for the three fixed colors. Leave out either block if the chart doesn't need it; a file with only colors starts with the `colors` line. The grid takes the file's size.
 
 Copying and importing ask before they overwrite a painted grid. Changing the grid of a project in progress keeps your row within the repeat, as long as the grid still has that row.
 
-To resize a grid, change its rows or columns. The bottom right corner, where rows and columns are counted from, stays in place: cells are added or cropped at the top and left. Switching between cables and colorwork, or to another step type, empties the grid. The app asks first if painted cells would be lost.
+To resize a grid, change its rows or columns. The bottom right corner, where rows and columns are counted from, stays in place: cells are added or cropped at the top and left. Switching to another step type empties the grid. The app asks first if painted cells would be lost.
 
 Tap **Done** to stop painting. The grid is stored when you save the step and then the project; closing a form with unsaved grid changes asks first. Project cards only show the grid.
 

@@ -1,5 +1,6 @@
 package com.akreutz.knitting.ui.projects
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
@@ -24,16 +27,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.FormatColorReset
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,32 +62,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import com.akreutz.knitting.R
-import com.akreutz.knitting.data.PatternType
+import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.ui.theme.Cream
+import com.akreutz.knitting.ui.theme.Espresso
 import com.akreutz.knitting.ui.theme.Spacing
 
-/** Colors a pattern cell can be painted with. Index 0 is empty; the stored cell string holds indices. */
+/** Colors a pattern cell can be painted with. Index 0 is none; the stored colors are indices. */
 private val PatternPalette = listOf(
     null,
     Color(0xFFB5493B),
@@ -78,17 +105,32 @@ private val PatternPalette = listOf(
     Color(0xFF6E8B5B),
 )
 
+/** Fills the cells that stand for no stitch, whatever their color. */
+private val NoStitchColor = Color(0xFFB8AB9C)
+
 /** How opaque the grid's lines are; they should guide the eye without competing with the cells. */
 private const val GridLineAlpha = 0.6f
 
 /** Size of the dots showing which colors a saved grid uses. */
 private val UsedColorDotSize = 18.dp
 
-/** Laid over the cells of completed colorwork rows so they read as done while keeping their colors. */
+/** Laid over the completed rows so they read as done while keeping their colors and symbols. */
 private val CompletedRowCover = Color.Black.copy(alpha = 0.5f)
 
-/** Selected-tool value for the pan tool; non-negative values are palette indices. */
-private const val PAN_TOOL = -1
+/** The part of the cells the tools paint; the user picks one and gets its tools. */
+private enum class GridLayer(@param:StringRes val labelRes: Int) {
+    Stitches(R.string.grid_layer_stitches),
+    Colors(R.string.grid_layer_colors),
+}
+
+/** What a touch on the grid does while editing. Stitches and colors are painted independently of each other. */
+private sealed interface GridTool {
+    data object Pan : GridTool
+
+    data class Stitch(val value: Int) : GridTool
+
+    data class Paint(val color: Int) : GridTool
+}
 
 /** Cells are drawn between these sizes; grids too large to fit at the minimum scroll by panning. */
 private val MinCellSize = 28.dp
@@ -200,8 +242,8 @@ private const val MaxZoom = 4f
 /** The grid's viewport never grows taller than this, so tall grids pan instead of filling the screen. */
 private val MaxViewportHeight = 360.dp
 
-/** Names of the cable stitches, indexed by the value stored in a cell. Index 0 is the default. */
-private val CableStitchLabels = listOf(
+/** Names of the stitches, indexed by the value stored in a cell. Index 0 is the default. */
+private val StitchLabels = listOf(
     R.string.stitch_knit,
     R.string.stitch_purl,
     R.string.stitch_cross_left,
@@ -209,16 +251,30 @@ private val CableStitchLabels = listOf(
     R.string.stitch_yo,
     R.string.stitch_ssk,
     R.string.stitch_k2tog,
+    R.string.stitch_none,
+    R.string.stitch_m1l,
+    R.string.stitch_m1r,
+    R.string.stitch_k_tbl,
+    R.string.stitch_p_tbl,
+    R.string.stitch_special,
 )
 
-/** The largest value a cell of a grid of this type can hold: the last cable stitch, or the last paint color. */
-internal fun PatternType?.maxCellValue(): Int =
-    if (this == PatternType.Cables) CableStitchLabels.lastIndex else PatternPalette.lastIndex
+/** The largest stitch and, not counting added ones, color a cell can hold. */
+internal val MaxStitch = StitchLabels.lastIndex
+internal val MaxColor = PatternPalette.lastIndex
+
+/** The color of a symbol on a cell painted with [background], or [default] on one without a color. */
+private fun symbolColor(background: Color?, default: Color): Color = when {
+    background == null -> default
+    background.luminance() > 0.18f -> Espresso
+    else -> Cream
+}
 
 /**
  * Draws a cross stitch ([stitch] 2 is cross left `\`, 3 is cross right `/`) corner to corner of the
- * rectangle, clipped to it so the ends sit exactly on the corners. The rectangle is one cell, or
- * several neighboring cells that share a single diagonal.
+ * rectangle. The rectangle is one cell, or several neighboring cells that share a single diagonal. Only the part
+ * between [clipLeft] and [clipRight] is drawn, and nothing outside of the rectangle, so the ends sit exactly on
+ * its corners.
  */
 private fun DrawScope.drawCross(
     stitch: Int,
@@ -228,9 +284,11 @@ private fun DrawScope.drawCross(
     bottom: Float,
     color: Color,
     cellPx: Float,
+    clipLeft: Float = left,
+    clipRight: Float = right,
 ) {
     val width = maxOf(1.25.dp.toPx(), cellPx * 0.07f)
-    clipRect(left, top, right, bottom) {
+    clipRect(clipLeft, top, clipRight, bottom) {
         if (stitch == 2) {
             drawLine(color, Offset(left, top), Offset(right, bottom), width)
         } else {
@@ -240,9 +298,11 @@ private fun DrawScope.drawCross(
 }
 
 /**
- * Draws cable stitch [stitch] in the square cell at [topLeft]: blank knit, centered dot purl, \ cross left,
- * / cross right, ring yarn over, left-leaning v (\|) SSK, right-leaning v (|/) K2tog. Neighboring crosses
- * are drawn together by the grid, so a grid doesn't call this for them.
+ * Draws [stitch] in the square cell at [topLeft]: blank knit, centered dot purl, \ cross left,
+ * / cross right, ring yarn over, left-leaning v (\|) SSK, right-leaning v (|/) K2tog,
+ * gray cell no stitch, \ and / on a baseline M1L and M1R, twisted loop knit through the back loop, the same over a bar
+ * for purl, asterisk special (any stitch without a symbol of its own). The web page draws the same symbols.
+ * Neighboring crosses are drawn together by the grid, so a grid doesn't call this for them.
  */
 private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, color: Color) {
     val inset = cellPx * 0.32f
@@ -252,6 +312,19 @@ private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, co
     val bottom = topLeft.y + cellPx - inset
     val center = Offset(topLeft.x + cellPx / 2f, topLeft.y + cellPx / 2f)
     val width = maxOf(1.25.dp.toPx(), cellPx * 0.07f)
+    val stroke = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // For symbols described in fractions of the cell.
+    fun at(x: Float, y: Float) = Offset(topLeft.x + x * cellPx, topLeft.y + y * cellPx)
+    fun line(from: Offset, to: Offset) = drawLine(color, from, to, width, cap = StrokeCap.Round)
+    fun twistedLoop(top: Float, bottom: Float) {
+        val low = top + (bottom - top) * 0.55f
+        val path = Path()
+        fun curveTo(a: Offset, b: Offset, end: Offset) = path.cubicTo(a.x, a.y, b.x, b.y, end.x, end.y)
+        at(0.34f, bottom).let { path.moveTo(it.x, it.y) }
+        curveTo(at(0.64f, low), at(0.7f, top), at(0.5f, top))
+        curveTo(at(0.3f, top), at(0.36f, low), at(0.66f, bottom))
+        drawPath(path, color, style = stroke)
+    }
     when (stitch) {
         1 -> drawCircle(color, radius = maxOf(1.5.dp.toPx(), cellPx * 0.08f), center = center)
         2, 3 -> drawCross(stitch, topLeft.x, topLeft.y, topLeft.x + cellPx, topLeft.y + cellPx, color, cellPx)
@@ -268,36 +341,57 @@ private fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, co
             drawLine(color, Offset(left, top), point, width, cap = StrokeCap.Round)
             drawLine(color, Offset(right, top), point, width, cap = StrokeCap.Round)
         }
+        7 -> drawRect(NoStitchColor, topLeft, Size(cellPx, cellPx))
+        8 -> {
+            line(at(0.36f, 0.28f), at(0.6f, 0.68f))
+            line(at(0.32f, 0.7f), at(0.68f, 0.7f))
+        }
+        9 -> {
+            line(at(0.64f, 0.28f), at(0.4f, 0.68f))
+            line(at(0.32f, 0.7f), at(0.68f, 0.7f))
+        }
+        10 -> twistedLoop(top = 0.24f, bottom = 0.74f)
+        11 -> {
+            twistedLoop(top = 0.18f, bottom = 0.62f)
+            line(at(0.34f, 0.78f), at(0.66f, 0.78f))
+        }
+        12 -> {
+            line(at(0.5f, 0.25f), at(0.5f, 0.75f))
+            line(at(0.283f, 0.375f), at(0.717f, 0.625f))
+            line(at(0.283f, 0.625f), at(0.717f, 0.375f))
+        }
         // Knit (0) is a blank cell, like in written charts.
         else -> Unit
     }
 }
 
 /**
- * A rows × columns grid the user paints by tapping or dragging, with a palette underneath: colors
- * for colorwork patterns, stitch symbols for cables. A grid without [onCellsChange] is only shown,
- * without the palette and the Edit button. The bottom [completedRows] rows, which are knitted first,
- * are marked as done: colorwork cells are dimmed, cable cells have their colors swapped.
+ * A rows × columns grid the user paints by tapping or dragging, with the tools underneath: the colors and the
+ * stitch symbols, one of these layers at a time. A grid without [onCellsChange] is only shown, without the tools and the Edit button. The bottom
+ * [completedRows] rows, which are knitted first, are dimmed to mark them as done.
  */
 @Composable
 internal fun PatternGrid(
     rows: Int,
     columns: Int,
-    patternType: PatternType?,
-    storedCells: String?,
+    storedStitches: String?,
+    storedColors: String?,
+    storedCustomColors: String?,
     modifier: Modifier = Modifier,
-    /** Called with all cells after every tap or drag that paints; without it the grid is only shown. */
-    onCellsChange: ((String) -> Unit)? = null,
+    /** Called with the whole grid after every tap or drag that paints; without it the grid is only shown. */
+    onCellsChange: ((PaintedGrid) -> Unit)? = null,
     completedRows: Int = 0,
 ) {
     val editable = onCellsChange != null
-    val cables = patternType == PatternType.Cables
-    val size = rows * columns
     // Painting edits this local copy so drags stay smooth; it is saved when the gesture ends.
-    var cells by remember(storedCells, size) {
-        mutableStateOf(storedCells?.takeIf { it.length == size } ?: "0".repeat(size))
+    var grid by remember(storedStitches, storedColors, storedCustomColors, rows, columns) {
+        mutableStateOf(PaintedGrid.of(rows, columns, storedStitches, storedColors, storedCustomColors))
     }
-    var selectedTool by remember { mutableIntStateOf(PAN_TOOL) }
+    // The fixed colors, followed by the ones the user added.
+    val palette = remember(grid.customColors) { PatternPalette + grid.customColors.map { yarnColorOrNull(it) } }
+    var addingColor by rememberSaveable { mutableStateOf(false) }
+    var layer by remember { mutableStateOf(GridLayer.Stitches) }
+    var selectedTool by remember { mutableStateOf<GridTool>(GridTool.Pan) }
     var availableWidthPx by remember { mutableIntStateOf(0) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     // Pinch zoom, as a multiplier on the cell size the grid would have at rest.
@@ -397,14 +491,19 @@ internal fun PatternGrid(
                 val column = columnAxis.cellAt(inGrid.x, cellPx) ?: return
                 val row = rowAxis.cellAt(inGrid.y, cellPx) ?: return
                 val index = row * columns + column
-                val painted = selectedTool.digitToChar()
-                if (cells[index] != painted) cells = cells.replaceRange(index, index + 1, painted.toString())
+                fun String.painted(value: Int) =
+                    replaceRange(index, index + 1, value.digitToChar(PaintedGrid.CELL_RADIX).toString())
+                grid = when (val tool = selectedTool) {
+                    GridTool.Pan -> grid
+                    is GridTool.Stitch -> grid.copy(stitches = grid.stitches.painted(tool.value))
+                    is GridTool.Paint -> grid.copy(colors = grid.colors.painted(tool.color))
+                }
             }
 
             // The gesture detectors outlive recompositions, so they go through these to reach the current cells
             // instead of the ones from when they were started.
             val currentPaint by rememberUpdatedState<(Offset) -> Unit> { paint(it) }
-            val commit by rememberUpdatedState { onCellsChange?.invoke(cells) }
+            val commit by rememberUpdatedState { onCellsChange?.invoke(grid) }
 
             if (availableWidthPx > 0) {
                 Column {
@@ -442,10 +541,10 @@ internal fun PatternGrid(
                                     if (saved) {
                                         // No pointer input at all, so swipes fall through to the list.
                                         Modifier
-                                    } else if (selectedTool == PAN_TOOL) {
+                                    } else if (selectedTool == GridTool.Pan) {
                                         // Keyed on the tool only: re-keying on the zoom would restart the
                                         // gesture in the middle of a pinch.
-                                        Modifier.pointerInput(PAN_TOOL) {
+                                        Modifier.pointerInput(GridTool.Pan) {
                                             detectTransformGestures { centroid, panChange, zoomChange, _ ->
                                                 transform(centroid, panChange, zoomChange)
                                             }
@@ -476,22 +575,21 @@ internal fun PatternGrid(
                             // Only the cells inside the viewport are drawn, which matters for large grids.
                             val visibleColumns = columnAxis.visibleCells(offset.x, this.size.width, cellPx)
                             val visibleRows = rowAxis.visibleCells(offset.y, this.size.height, cellPx)
+                            fun background(row: Int, column: Int) =
+                                palette.getOrNull(grid.colors[row * columns + column].digitToInt(PaintedGrid.CELL_RADIX))
+                            fun stitchAt(row: Int, column: Int) =
+                                grid.stitches[row * columns + column].digitToInt(PaintedGrid.CELL_RADIX)
                             for (row in visibleRows) {
                                 for (column in visibleColumns) {
                                     val topLeft = Offset(
                                         columnAxis.cellStart(column, cellPx),
                                         rowAxis.cellStart(row, cellPx),
                                     ) + offset
-                                    val value = cells[row * columns + column].digitToInt()
-                                    val done = row >= rows - completedRows
-                                    if (cables) {
-                                        drawRect(if (done) stitchColor else emptyColor, topLeft, cell)
-                                        if (value < 2 || value >= 4) {
-                                            drawStitch(value, topLeft, cellPx, if (done) emptyColor else stitchColor)
-                                        }
-                                    } else {
-                                        drawRect(PatternPalette.getOrNull(value) ?: emptyColor, topLeft, cell)
-                                        if (done) drawRect(CompletedRowCover, topLeft, cell)
+                                    val color = background(row, column)
+                                    drawRect(color ?: emptyColor, topLeft, cell)
+                                    val stitch = stitchAt(row, column)
+                                    if (stitch != 2 && stitch != 3) {
+                                        drawStitch(stitch, topLeft, cellPx, symbolColor(color, stitchColor))
                                     }
                                 }
                             }
@@ -518,35 +616,49 @@ internal fun PatternGrid(
                                     drawRect(lineColor, Offset(offset.x, y), Size(gridWidth, rowAxis.lineWidths[row]))
                                 }
                             }
-                            if (cables) {
-                                // A run of neighboring cells with the same cross shares one diagonal, from
-                                // a corner of the first cell to the opposite corner of the last. It's drawn
-                                // over the dividers so it stays unbroken across them.
-                                for (row in visibleRows) {
-                                    val top = offset.y + rowAxis.cellStart(row, cellPx)
-                                    var start = 0
-                                    while (start < columns) {
-                                        val stitch = cells[row * columns + start]
-                                        if (stitch < '2' || stitch > '3') {
-                                            start++
-                                            continue
-                                        }
-                                        var end = start
-                                        while (end + 1 < columns && cells[row * columns + end + 1] == stitch) end++
-                                        if (end >= visibleColumns.first && start <= visibleColumns.last) {
-                                            drawCross(
-                                                stitch = stitch.digitToInt(),
-                                                left = offset.x + columnAxis.cellStart(start, cellPx),
-                                                top = top,
-                                                right = offset.x + columnAxis.cellStart(end, cellPx) + cellPx,
-                                                bottom = top + cellPx,
-                                                color = if (row >= rows - completedRows) emptyColor else stitchColor,
-                                                cellPx = cellPx,
-                                            )
-                                        }
-                                        start = end + 1
+                            // A run of neighboring cells with the same cross shares one diagonal, from a corner of
+                            // the first cell to the opposite corner of the last. It's drawn over the dividers so it
+                            // stays unbroken across them, and cell by cell as their colors may differ.
+                            for (row in visibleRows) {
+                                val top = offset.y + rowAxis.cellStart(row, cellPx)
+                                var start = 0
+                                while (start < columns) {
+                                    val stitch = stitchAt(row, start)
+                                    if (stitch != 2 && stitch != 3) {
+                                        start++
+                                        continue
                                     }
+                                    var end = start
+                                    while (end + 1 < columns && stitchAt(row, end + 1) == stitch) end++
+                                    val right = offset.x + columnAxis.cellStart(end, cellPx) + cellPx
+                                    for (column in maxOf(start, visibleColumns.first)..minOf(end, visibleColumns.last)) {
+                                        drawCross(
+                                            stitch = stitch,
+                                            left = offset.x + columnAxis.cellStart(start, cellPx),
+                                            top = top,
+                                            right = right,
+                                            bottom = top + cellPx,
+                                            color = symbolColor(background(row, column), stitchColor),
+                                            cellPx = cellPx,
+                                            clipLeft = offset.x + columnAxis.cellStart(column, cellPx),
+                                            clipRight = if (column == end) {
+                                                right
+                                            } else {
+                                                offset.x + columnAxis.cellStart(column + 1, cellPx)
+                                            },
+                                        )
+                                    }
+                                    start = end + 1
                                 }
+                            }
+                            // Covers the lines between the cells too, so crosses dim evenly across them.
+                            if (completedRows > 0) {
+                                val top = rowAxis.cellStart((rows - completedRows).coerceAtLeast(0), cellPx)
+                                drawRect(
+                                    CompletedRowCover,
+                                    Offset(offset.x, offset.y + top),
+                                    Size(gridWidth, gridHeight - top),
+                                )
                             }
                         }
                     }
@@ -632,11 +744,19 @@ internal fun PatternGrid(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    LayerDropdown(
+                        selected = layer,
+                        onSelect = {
+                            // The selected tool would no longer be shown, so painting on with it would surprise.
+                            if (it != layer) selectedTool = GridTool.Pan
+                            layer = it
+                        },
+                    )
                     ToolSwatch(
-                        selected = selectedTool == PAN_TOOL,
+                        selected = selectedTool == GridTool.Pan,
                         background = MaterialTheme.colorScheme.surfaceVariant,
                         label = stringResource(R.string.pattern_pan),
-                        onClick = { selectedTool = PAN_TOOL },
+                        onClick = { selectedTool = GridTool.Pan },
                     ) {
                         Icon(
                             Icons.Filled.OpenWith,
@@ -645,52 +765,26 @@ internal fun PatternGrid(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    if (cables) {
-                        // Cable charts are painted with stitch symbols instead of colors.
-                        CableStitchLabels.forEachIndexed { index, labelRes ->
-                            val stitchColor = LocalContentColor.current
-                            ToolSwatch(
-                                selected = selectedTool == index,
-                                background = MaterialTheme.colorScheme.surface,
-                                label = stringResource(labelRes),
-                                onClick = { selectedTool = index },
-                            ) {
-                                Canvas(Modifier.size(24.dp)) { drawStitch(index, Offset.Zero, this.size.width, stitchColor) }
-                            }
-                        }
-                    } else {
-                        PatternPalette.forEachIndexed { index, color ->
-                            val label = if (index == 0) {
-                                stringResource(R.string.pattern_erase)
-                            } else {
-                                stringResource(R.string.pattern_color, index)
-                            }
-                            ToolSwatch(
-                                selected = selectedTool == index,
-                                background = color ?: MaterialTheme.colorScheme.surface,
-                                label = label,
-                                onClick = { selectedTool = index },
-                            )
-                        }
-                    }
                 }
             }
-            // A saved colorwork grid shows which colors it uses, in place of the tools.
-            val usedColors = remember(cells) {
-                PatternPalette.withIndex().filter { (index, color) -> index > 0 && color != null && '0' + index in cells }
+            // A saved grid shows which colors it uses, in place of the tools.
+            val usedColors = remember(grid.colors, palette) {
+                palette.withIndex().filter { (index, color) ->
+                    index > 0 && color != null && index.digitToChar(PaintedGrid.CELL_RADIX) in grid.colors
+                }
             }
             AnimatedVisibility(
-                visible = saved && !cables && usedColors.isNotEmpty(),
+                visible = saved && usedColors.isNotEmpty(),
                 enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
                 exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = Spacing.sm),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = Spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val outline = MaterialTheme.colorScheme.outline
-                    val dotLabels = usedColors.map { stringResource(R.string.pattern_color, it.index) }
+                    val dotLabels = usedColors.map { colorLabel(it.index, grid.customColors) }
                     usedColors.forEachIndexed { position, (_, color) ->
                         Box(
                             modifier = Modifier
@@ -704,6 +798,192 @@ internal fun PatternGrid(
                 }
             }
         }
+        // The tools of the layer go below, as everything together is wider than a phone.
+        if (editable) AnimatedVisibility(visible = !saved) {
+            when (layer) {
+                // Labeled, as the symbols don't explain themselves.
+                GridLayer.Stitches -> FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    StitchLabels.forEachIndexed { index, labelRes ->
+                        StitchTool(
+                            stitch = index,
+                            label = stringResource(labelRes),
+                            selected = selectedTool == GridTool.Stitch(index),
+                            onClick = { selectedTool = GridTool.Stitch(index) },
+                        )
+                    }
+                }
+                GridLayer.Colors -> Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    palette.forEachIndexed { index, color ->
+                        ToolSwatch(
+                            selected = selectedTool == GridTool.Paint(index),
+                            background = color ?: MaterialTheme.colorScheme.surface,
+                            label = colorLabel(index, grid.customColors),
+                            onClick = { selectedTool = GridTool.Paint(index) },
+                        ) {
+                            if (index == 0) {
+                                Icon(
+                                    Icons.Filled.FormatColorReset,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (grid.customColors.size < PaintedGrid.MAX_CUSTOM_COLORS) {
+                        ToolSwatch(
+                            selected = false,
+                            background = MaterialTheme.colorScheme.surfaceVariant,
+                            label = stringResource(R.string.add_color),
+                            onClick = { addingColor = true },
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (addingColor) {
+        AddColorDialog(
+            onDismiss = { addingColor = false },
+            onAdd = { name, color ->
+                addingColor = false
+                // A shade the grid already has is only selected, whatever name it was entered with.
+                val existing = palette.indexOf(color)
+                if (existing >= 0) {
+                    selectedTool = GridTool.Paint(existing)
+                } else {
+                    selectedTool = GridTool.Paint(palette.size)
+                    grid = grid.copy(customColors = grid.customColors + name)
+                    onCellsChange?.invoke(grid)
+                }
+            },
+        )
+    }
+}
+
+/** What the color at [index] of the palette is called; added colors have the name the user entered. */
+@Composable
+private fun colorLabel(index: Int, customColors: List<String>): String = when {
+    index == 0 -> stringResource(R.string.pattern_no_color)
+    index < PaintedGrid.FIRST_CUSTOM_COLOR -> stringResource(R.string.pattern_color, index)
+    else -> customColors[index - PaintedGrid.FIRST_CUSTOM_COLOR]
+}
+
+/** Asks for the name of a yarn color; only names the app has a shade for can be added. */
+@Composable
+private fun AddColorDialog(onDismiss: () -> Unit, onAdd: (name: String, color: Color) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    val color = yarnColorOrNull(name)
+    val unknown = name.isNotBlank() && color == null
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    fun add() {
+        if (color != null) onAdd(name.trim(), color)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.add_color)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.add_color_name)) },
+                // The preview also shows that the name was recognized.
+                trailingIcon = { if (color != null) YarnBall(color, description = name.trim()) },
+                supportingText = {
+                    Text(stringResource(if (unknown) R.string.add_color_unknown else R.string.add_color_hint))
+                },
+                isError = unknown,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            )
+        },
+        confirmButton = {
+            Button(onClick = { add() }, enabled = color != null) { Text(stringResource(R.string.add)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Shows the layer being painted and lets the user pick the other; as tall as the Done button next to it. */
+@Composable
+private fun LayerDropdown(selected: GridLayer, onSelect: (GridLayer) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val layerLabel = stringResource(R.string.grid_layer)
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = AssistChipDefaults.shape,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.semantics { contentDescription = layerLabel },
+        ) {
+            Row(
+                modifier = Modifier.padding(start = Spacing.md, end = Spacing.xs, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = stringResource(selected.labelRes), style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            GridLayer.entries.forEach { layer ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(layer.labelRes)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(layer)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A stitch to paint with: its symbol and what it means. */
+@Composable
+private fun StitchTool(stitch: Int, label: String, selected: Boolean, onClick: () -> Unit) {
+    val stitchColor = LocalContentColor.current
+    Row(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                border = if (selected) {
+                    BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface)
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                },
+                shape = MaterialTheme.shapes.small,
+            )
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(start = Spacing.xs, end = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Canvas(Modifier.size(24.dp)) { drawStitch(stitch, Offset.Zero, this.size.width, stitchColor) }
+        Text(text = label, style = MaterialTheme.typography.labelMedium)
     }
 }
 

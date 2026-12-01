@@ -27,6 +27,28 @@ class MigrationTest {
             "ALTER TABLE steps ADD COLUMN targetMm INTEGER",
         ),
         listOf("ALTER TABLE steps ADD COLUMN shapingInterval INTEGER"),
+        listOf(
+            "ALTER TABLE steps ADD COLUMN position INTEGER NOT NULL DEFAULT 0",
+            "UPDATE steps SET position = id",
+        ),
+        listOf(
+            "CREATE TABLE steps_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, projectId INTEGER NOT NULL, " +
+                "name TEXT NOT NULL, type TEXT NOT NULL, color TEXT, targetRows INTEGER, stitchCount INTEGER, " +
+                "method TEXT, needleSize TEXT, shapingCount INTEGER, pattern TEXT, shapingInterval INTEGER, " +
+                "patternRows INTEGER, patternColumns INTEGER, patternRepeats INTEGER, patternStitches TEXT, " +
+                "patternColors TEXT, rowPattern TEXT, description TEXT, trackInCm INTEGER NOT NULL DEFAULT 0, " +
+                "targetMm INTEGER, progress INTEGER NOT NULL, patternRow INTEGER NOT NULL, " +
+                "position INTEGER NOT NULL DEFAULT 0, " +
+                "FOREIGN KEY(projectId) REFERENCES projects(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            "INSERT INTO steps_new SELECT id, projectId, name, type, color, targetRows, stitchCount, method, " +
+                "needleSize, shapingCount, pattern, shapingInterval, patternRows, patternColumns, patternRepeats, " +
+                "CASE WHEN patternType = 'Cables' THEN patternCells END, " +
+                "CASE WHEN patternType = 'Cables' THEN NULL ELSE patternCells END, " +
+                "rowPattern, description, trackInCm, targetMm, progress, patternRow, position FROM steps",
+            "DROP TABLE steps",
+            "ALTER TABLE steps_new RENAME TO steps",
+            "CREATE INDEX index_steps_projectId ON steps (projectId)",
+        ),
     )
 
     private fun createDatabase(version: Int) {
@@ -57,6 +79,14 @@ class MigrationTest {
                 "INSERT INTO steps (id, projectId, name, type, targetRows, progress, patternRow) " +
                     "VALUES (5, 7, 'Body', 'PlainRows', 20, 9, 0)",
             )
+            // Colorwork, and a pattern without a type, which was shown as colorwork.
+            for ((id, type) in listOf(8 to "'Colorwork'", 9 to "NULL")) {
+                db.execSQL(
+                    "INSERT INTO steps (id, projectId, name, type, color, patternType, patternRows, patternColumns, " +
+                        "patternRepeats, patternCells, progress, patternRow) " +
+                        "VALUES ($id, 7, 'Motif', 'Pattern', 'Red', $type, 2, 2, 6, '3210', 2, 1)",
+                )
+            }
             upgrades.take(version - 19).flatten().forEach(db::execSQL)
             db.version = version
         }
@@ -71,14 +101,20 @@ class MigrationTest {
             assertEquals("Scarf", project.name)
             assertEquals(ProjectStatus.InProgress, project.status)
             assertEquals(1000L, project.startedAt)
-            val (cable, body) = db.projectDao().getSteps(7)
+            val (cable, body, colorwork, untyped) = db.projectDao().getSteps(7)
             assertEquals(StepType.Pattern, cable.type)
-            assertEquals("0123", cable.patternCells)
+            assertEquals("0123" to null, cable.patternStitches to cable.patternColors)
             assertEquals(4 to 1, cable.progress to cable.patternRow)
+            assertEquals(Triple(2, 2, 5), Triple(cable.patternRows, cable.patternColumns, cable.patternRepeats))
+            for (motif in listOf(colorwork, untyped)) {
+                assertEquals(null to "3210", motif.patternStitches to motif.patternColors)
+                assertEquals("Red", motif.color)
+                assertEquals(2 to 1, motif.progress to motif.patternRow)
+            }
             assertEquals(9, body.progress)
             assertFalse(body.trackInCm)
             assertNull(body.shapingInterval)
-            assertEquals(listOf(3, 5), listOf(cable.position, body.position))
+            assertEquals(listOf(3, 5, 8, 9), listOf(cable, body, colorwork, untyped).map { it.position })
         } finally {
             db.close()
         }
@@ -95,4 +131,10 @@ class MigrationTest {
 
     @Test
     fun keepsDataFrom22() = checkUpgradeFrom(22)
+
+    @Test
+    fun keepsDataFrom23() = checkUpgradeFrom(23)
+
+    @Test
+    fun keepsDataFrom24() = checkUpgradeFrom(24)
 }

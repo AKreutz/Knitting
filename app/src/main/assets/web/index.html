@@ -68,7 +68,7 @@
   .ball svg { display: block; width: 100%; height: 100%; }
   .gridwrap { margin-top: 8px; padding: 8px 8px 4px; background: var(--cream); border-radius: 8px; color: var(--espresso); }
   .gridwrap svg { display: block; margin: 0 auto; width: 100%; height: auto; }
-  .gridwrap .used { display: flex; justify-content: center; gap: 4px; padding: 4px 0; }
+  .gridwrap .used { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px 0; }
   .gridwrap .used i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--taupe); }
   .panel .label { font-size: .6875rem; letter-spacing: .5px; text-transform: uppercase; }
   .panel h3 { margin: 0; font: 600 1.25rem/1.4 var(--serif); overflow-wrap: anywhere; }
@@ -122,8 +122,8 @@ const T = de ? {
   types: { CastOn: 'Anschlag', Increases: 'Zunahmen', Decreases: 'Abnahmen', PlainRows: 'Glatte Reihen', Pattern: 'Muster', Special: 'Spezial' },
   units: { CastOn: 'Maschen', Increases: 'Zunahmen', Decreases: 'Abnahmen', PlainRows: 'Reihen', Pattern: 'Wiederholungen' },
   rowPatterns: { AllKnit: 'Alle rechts', AllPurl: 'Alle links', Ribbing1x1: '1 re, 1 li', Ribbing2x2: '2 re, 2 li' },
-  detail: { method: 'Methode', needle: 'Nadelstärke', shaping: 'Muster' }, patternType: 'Mustertyp', rowPattern: 'Muster',
-  patternTypes: { Cables: 'Zopfmuster', Colorwork: 'Farbmuster' }, count: 'Anzahl', length: 'Länge',
+  detail: { method: 'Methode', needle: 'Nadelstärke', shaping: 'Muster' }, rowPattern: 'Muster',
+  count: 'Anzahl', length: 'Länge',
   round: (n, every) => 'Runde ' + n + ' von ' + every, now: { Increases: 'Jetzt zunehmen', Decreases: 'Jetzt abnehmen' },
   every: 'Abstand', everyValue: n => 'Alle ' + n + ' Runden',
   rows: 'Reihen', cm: 'cm', markDone: 'Erledigt', undo: 'Zurück', add: 'Hinzufügen', remove: 'Abziehen', decimal: ','
@@ -134,8 +134,8 @@ const T = de ? {
   types: { CastOn: 'Cast-on', Increases: 'Increases', Decreases: 'Decreases', PlainRows: 'Plain rows', Pattern: 'Pattern', Special: 'Special' },
   units: { CastOn: 'stitches', Increases: 'increases', Decreases: 'decreases', PlainRows: 'rows', Pattern: 'repeats' },
   rowPatterns: { AllKnit: 'All knit', AllPurl: 'All purl', Ribbing1x1: '1K1P', Ribbing2x2: '2K2P' },
-  detail: { method: 'Method', needle: 'Needle size', shaping: 'Pattern' }, patternType: 'Pattern type', rowPattern: 'Pattern',
-  patternTypes: { Cables: 'Cables', Colorwork: 'Colorwork' }, count: 'Count', length: 'Length',
+  detail: { method: 'Method', needle: 'Needle size', shaping: 'Pattern' }, rowPattern: 'Pattern',
+  count: 'Count', length: 'Length',
   round: (n, every) => 'Round ' + n + ' of ' + every, now: { Increases: 'Increase now', Decreases: 'Decrease now' },
   every: 'Interval', everyValue: n => 'Every ' + n + ' rounds',
   rows: 'rows', cm: 'cm', markDone: 'Done', undo: 'Undo', add: 'Add', remove: 'Subtract', decimal: '.'
@@ -250,29 +250,44 @@ function yarnBall(shade) {
 }
 
 // The pattern grid like the app draws it: rows numbered from the bottom, columns from the right, heavier lines on every
-// 5th and 10th, the rows already knitted (the bottom ones) dimmed in colorwork and inverted in cables.
+// 5th and 10th, the rows already knitted (the bottom ones) dimmed.
 const PALETTE = [null, '#B5493B', '#E0A526', '#6E8B5B'];
+// Symbols as paths in a cell of size 1: M1L, M1R, knit and purl through the back loop, special.
+const SYMBOLS = {
+  8: 'M.36 .28L.6 .68M.32 .7H.68',
+  9: 'M.64 .28L.4 .68M.32 .7H.68',
+  10: 'M.34 .74C.64 .515 .7 .24 .5 .24C.3 .24 .36 .515 .66 .74',
+  11: 'M.34 .62C.64 .422 .7 .18 .5 .18C.3 .18 .36 .422 .66 .62M.34 .78H.66',
+  12: 'M.5 .25V.75M.283 .375L.717 .625M.283 .625L.717 .375'
+};
+// The symbols' color on a cell: dark, or light on the dark colors.
+function ink(color) {
+  if (!color) return '#2B2018';
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const v = parseInt(color.slice(i, i + 2), 16) / 255;
+    return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);
+  });
+  return .2126 * r + .7152 * g + .0722 * b > .18 ? '#2B2018' : '#FBF5EC';
+}
 function patternGrid(step) {
   const rows = step.rows, cols = step.cols, C = 40, gutter = 8 * String(rows).length + 12, labelH = 18;
-  const cables = step.ptype === 'Cables';
-  const cells = step.cells || '0'.repeat(rows * cols);
+  // The fixed colors, followed by the ones added in the app.
+  const palette = PALETTE.concat(step.customColors || []);
+  const stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
+  const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
   const width = gutter + cols * C, height = rows * C + labelH;
   const scale = Math.min(1, (($('content').clientWidth || 560) - 56) / width);
   const cellPx = C * scale;
   const labelStep = cellPx >= 22 ? 1 : cellPx >= 11 ? 5 : 10;
   const svg = svgEl('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-hidden': 'true' });
   svg.style.maxWidth = width + 'px';
-  const ink = '#2B2018', empty = '#FBF5EC';
-  const done = r => r >= rows - step.row;
+  const empty = '#FBF5EC';
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const v = +cells[r * cols + c], x = gutter + c * C, y = r * C;
-      let fill = empty;
-      if (cables) fill = done(r) ? ink : empty; else if (PALETTE[v]) fill = PALETTE[v];
-      svg.append(svgEl('rect', { x, y, width: C, height: C, fill }));
-      if (!cables && done(r)) svg.append(svgEl('rect', { x, y, width: C, height: C, fill: 'rgba(0,0,0,.5)' }));
-      if (cables && (v < 2 || v >= 4)) {
-        const color = done(r) ? empty : ink, cx = x + C / 2, cy = y + C / 2, i = C * .32;
+      const v = stitchAt(r, c), x = gutter + c * C, y = r * C;
+      svg.append(svgEl('rect', { x, y, width: C, height: C, fill: colorAt(r, c) || empty }));
+      if (v < 2 || v >= 4) {
+        const color = ink(colorAt(r, c)), cx = x + C / 2, cy = y + C / 2, i = C * .32;
         const l = x + i, rt = x + C - i, t = y + i, b = y + C - i;
         const vee = points => svg.append(svgEl('polyline', {
           points, fill: 'none', stroke: color, 'stroke-width': C * .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
@@ -281,6 +296,11 @@ function patternGrid(step) {
         else if (v === 4) svg.append(svgEl('circle', { cx, cy, r: C * .2, fill: 'none', stroke: color, 'stroke-width': C * .07 }));
         else if (v === 5) vee(l + ',' + t + ' ' + rt + ',' + b + ' ' + rt + ',' + t);
         else if (v === 6) vee(l + ',' + t + ' ' + l + ',' + b + ' ' + rt + ',' + t);
+        else if (v === 7) svg.append(svgEl('rect', { x, y, width: C, height: C, fill: '#B8AB9C' }));
+        else if (SYMBOLS[v]) svg.append(svgEl('path', {
+          d: SYMBOLS[v], transform: 'translate(' + x + ' ' + y + ') scale(' + C + ')', fill: 'none', stroke: color,
+          'stroke-width': .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+        }));
         // Knit (0) is a blank cell.
       }
     }
@@ -293,23 +313,25 @@ function patternGrid(step) {
     for (let r = 0; r <= rows; r++) if (weight(r, rows) === w)
       svg.append(svgEl('line', { x1: gutter, y1: r * C, x2: gutter + cols * C, y2: r * C, stroke, 'stroke-width': w }));
   }
-  if (cables) {
-    // A run of neighboring cells with the same cross shares one diagonal, from corner to corner.
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols;) {
-        const v = +cells[r * cols + c];
-        if (v < 2 || v > 3) { c++; continue; }
-        let e = c;
-        while (e + 1 < cols && +cells[r * cols + e + 1] === v) e++;
-        const x1 = gutter + c * C, x2 = gutter + (e + 1) * C, y = r * C;
-        svg.append(svgEl('line', {
-          x1, x2, y1: v === 2 ? y : y + C, y2: v === 2 ? y + C : y,
-          stroke: done(r) ? empty : ink, 'stroke-width': C * .07
-        }));
-        c = e + 1;
-      }
+  // A run of neighboring cells with the same cross shares one diagonal, from corner to corner, drawn cell by cell as
+  // their colors may differ.
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols;) {
+      const v = stitchAt(r, c);
+      if (v < 2 || v > 3) { c++; continue; }
+      let e = c;
+      while (e + 1 < cols && stitchAt(r, e + 1) === v) e++;
+      const n = e + 1 - c;
+      const yAt = i => v === 2 ? (r + i / n) * C : (r + 1 - i / n) * C;
+      for (let i = 0; i < n; i++) svg.append(svgEl('line', {
+        x1: gutter + (c + i) * C, x2: gutter + (c + i + 1) * C, y1: yAt(i), y2: yAt(i + 1),
+        stroke: ink(colorAt(r, c + i)), 'stroke-width': C * .07
+      }));
+      c = e + 1;
     }
   }
+  const done = Math.min(step.row, rows);
+  if (done) svg.append(svgEl('rect', { x: gutter, y: (rows - done) * C, width: cols * C, height: done * C, fill: 'rgba(0,0,0,.5)' }));
   const font = 10 / scale;
   const label = (text, x, y, anchor) => {
     const t = svgEl('text', { x, y, 'text-anchor': anchor, 'dominant-baseline': 'central', 'font-size': font, fill: '#6B5A4B' });
@@ -321,9 +343,9 @@ function patternGrid(step) {
 
   const wrap = el('div', 'gridwrap');
   wrap.append(svg);
-  // A colorwork grid also shows which colors it uses.
-  const used = PALETTE.map((color, i) => color && cells.includes(i) ? color : null).filter(Boolean);
-  if (!cables && used.length) {
+  // A grid also shows which colors it uses.
+  const used = palette.map((color, i) => color && colors.toLowerCase().includes(i.toString(36)) ? color : null).filter(Boolean);
+  if (used.length) {
     const dots = el('div', 'used');
     for (const color of used) { const dot = el('i'); dot.style.background = color; dots.append(dot); }
     wrap.append(dots);
@@ -392,11 +414,10 @@ function typeIcon(type) {
   return svg;
 }
 
-// What a step's body lists as chips: the kind of pattern or row pattern, the amount to reach and the entered details.
+// What a step's body lists as chips: the row pattern, the amount to reach and the entered details.
 function chips(step) {
   const list = [];
-  if (isPattern(step)) { if (step.ptype) list.push([T.patternType, T.patternTypes[step.ptype]]); }
-  else if (step.rowPattern) list.push([T.rowPattern, T.rowPatterns[step.rowPattern]]);
+  if (step.rowPattern) list.push([T.rowPattern, T.rowPatterns[step.rowPattern]]);
   if (step.type !== 'Special' && step.max) list.push([step.cm ? T.length : T.count, num(step, step.max) + ' ' + (step.cm ? T.cm : T.units[step.type])]);
   if (step.every) list.push([T.every, T.everyValue(step.every)]);
   for (const d of step.details || []) if (d.k !== 'description') list.push([T.detail[d.k], d.v]);

@@ -41,18 +41,23 @@ data class Step(
     val pattern: String? = null,
     /** Increases and decreases: make one every this many rounds (at least 2), counted in [patternRow]. */
     val shapingInterval: Int? = null,
-    /** Pattern: what kind of pattern the grid describes. */
-    val patternType: PatternType? = null,
     /** Pattern: grid size. */
     val patternRows: Int? = null,
     val patternColumns: Int? = null,
     /** Pattern: how many repeats of the pattern need to be knitted. */
     val patternRepeats: Int? = null,
     /**
-     * Pattern: one character per cell, row by row, holding the index of the painted color
-     * (see PatternPalette; '0' is empty). Null until the user paints something.
+     * Pattern: the stitches of the grid, one digit (base 36) per cell, row by row (see StitchLabels; '0' is knit). Null while
+     * all of them are knit.
      */
-    val patternCells: String? = null,
+    val patternStitches: String? = null,
+    /**
+     * Pattern: the colors of the grid, one digit (base 36) per cell like [patternStitches], each the index of a
+     * color: '0' is none, then come the ones of PatternPalette and those in [patternCustomColors]. Null while no cell has a color.
+     */
+    val patternColors: String? = null,
+    /** Pattern: the names of the colors the user added to the grid, one per line. Null when there are none. */
+    val patternCustomColors: String? = null,
     /** Plain rows: the stitch sequence worked. */
     val rowPattern: RowPattern? = null,
     /** Special: free-text description of what to do. */

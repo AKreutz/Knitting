@@ -26,17 +26,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.ui.theme.Spacing
 import java.io.IOException
 
 /**
- * A button that lets the user pick a text file holding a grid (one line per row, one digit per cell) and
- * hands the parsed grid to [onImport]. A file that can't be read or isn't a valid grid shows a message instead.
+ * A button that lets the user pick a text file holding a grid (see [parseGridLines]) and hands the parsed grid to [onImport]. A file that can't be read or isn't a valid grid shows a message instead.
  */
 @Composable
 internal fun ImportGridButton(
-    maxValue: Int,
-    onImport: (ImportedGrid) -> Unit,
+    onImport: (PaintedGrid) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -44,8 +43,8 @@ internal fun ImportGridButton(
         if (uri == null) return@rememberLauncherForActivityResult
         val grid = try {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
-                // A grid is at most MAX_PATTERN_SIZE rows; the extra lines leave room for blank ones.
-                parseGridLines(lines.take(MAX_PATTERN_SIZE * 4).toList(), maxValue)
+                // A file has at most two blocks of MAX_PATTERN_SIZE rows; the extra lines leave room for blank ones.
+                parseGridLines(lines.take(MAX_PATTERN_SIZE * 8).toList())
             }
         } catch (_: IOException) {
             null

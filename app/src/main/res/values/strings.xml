@@ -111,9 +111,6 @@
         <item quantity="one">%1$d decrease</item>
         <item quantity="other">%1$d decreases</item>
     </plurals>
-    <string name="step_pattern_type">Pattern type</string>
-    <string name="pattern_type_cables">Cables</string>
-    <string name="pattern_type_colorwork">Colorwork</string>
     <string name="step_row_pattern">Pattern</string>
     <string name="row_pattern_all_knit">All knit</string>
     <string name="row_pattern_all_purl">All purl</string>
@@ -138,7 +135,14 @@
     <string name="replace_grid_confirm">Replace</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Color %1$d</string>
-    <string name="pattern_erase">Erase</string>
+    <string name="pattern_no_color">No color</string>
+    <string name="add_color">Add color</string>
+    <string name="add_color_name">Color</string>
+    <string name="add_color_hint">For example “navy” or “light green”</string>
+    <string name="add_color_unknown">This color isn\'t known</string>
+    <string name="grid_layer">Layer</string>
+    <string name="grid_layer_stitches">Stitches</string>
+    <string name="grid_layer_colors">Colors</string>
     <string name="stitch_knit">Knit</string>
     <string name="stitch_purl">Purl</string>
     <string name="stitch_cross_left">Cross left</string>
@@ -146,6 +150,12 @@
     <string name="stitch_yo">Yarn over</string>
     <string name="stitch_ssk">SSK (slip, slip, knit)</string>
     <string name="stitch_k2tog">K2tog (knit two together)</string>
+    <string name="stitch_none">No stitch</string>
+    <string name="stitch_m1l">M1L (make one left)</string>
+    <string name="stitch_m1r">M1R (make one right)</string>
+    <string name="stitch_k_tbl">K tbl (knit through back loop)</string>
+    <string name="stitch_p_tbl">P tbl (purl through back loop)</string>
+    <string name="stitch_special">Special</string>
     <string name="pattern_pan">Move grid</string>
     <string name="discard_grid_title">Discard grid changes?</string>
     <string name="discard_grid_message">What you changed in the pattern grid isn\'t saved yet.</string>

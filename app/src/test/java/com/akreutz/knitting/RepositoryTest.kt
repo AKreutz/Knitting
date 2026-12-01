@@ -5,7 +5,6 @@ import com.akreutz.knitting.data.CounterRepository
 import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.KnittingDatabase
 import com.akreutz.knitting.data.NewStep
-import com.akreutz.knitting.data.PatternType
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.ProjectStatus
@@ -51,8 +50,8 @@ class RepositoryTest {
     )
 
     private fun pattern(projectId: Long, progress: Int = 0, patternRow: Int = 0) = Step(
-        projectId = projectId, name = "Cable", type = StepType.Pattern, patternType = PatternType.Cables,
-        patternRows = 2, patternColumns = 2, patternRepeats = 5, patternCells = "0123",
+        projectId = projectId, name = "Cable", type = StepType.Pattern,
+        patternRows = 2, patternColumns = 2, patternRepeats = 5, patternStitches = "0123", patternColors = "3001",
         progress = progress, patternRow = patternRow,
     )
 
@@ -154,11 +153,11 @@ class RepositoryTest {
         projects.edit(projectId, "S", "", listOf(FormStep.Existing(shown, shown.toNewStep().copy(patternRepeats = 3))))
         val clamped = dao.getStep(id)!!
         assertEquals(3 to 0, clamped.progress to clamped.patternRow)
-        assertEquals("0123", clamped.patternCells)
-        val painted = clamped.toNewStep().copy(patternRows = 1, patternColumns = 3, patternCells = "010")
+        assertEquals("0123", clamped.patternStitches)
+        val painted = clamped.toNewStep().copy(patternRows = 1, patternColumns = 3, patternStitches = "010")
         projects.edit(projectId, "S", "", listOf(FormStep.Existing(clamped, painted)))
         val step = dao.getStep(id)!!
-        assertEquals(Triple(1, 3, "010"), Triple(step.patternRows, step.patternColumns, step.patternCells))
+        assertEquals(Triple(1, 3, "010"), Triple(step.patternRows, step.patternColumns, step.patternStitches))
     }
 
     @Test
@@ -166,39 +165,69 @@ class RepositoryTest {
         val projectId = project()
         val id = dao.insertStep(pattern(projectId, progress = 1, patternRow = 1))
         val shown = dao.getStep(id)!!
-        val repainted = shown.toNewStep().copy(patternCells = "3210")
+        val repainted = shown.toNewStep().copy(patternStitches = "3210")
         projects.edit(projectId, "S", "", listOf(FormStep.Existing(shown, repainted)))
-        assertEquals("3210" to 1, dao.getStep(id)!!.let { it.patternCells to it.patternRow })
-        val cropped = repainted.copy(patternRows = 1, patternCells = "10")
+        assertEquals("3210" to 1, dao.getStep(id)!!.let { it.patternStitches to it.patternRow })
+        val cropped = repainted.copy(patternRows = 1, patternStitches = "10")
         projects.edit(projectId, "S", "", listOf(FormStep.Existing(shown, cropped)))
-        assertEquals("10" to 0, dao.getStep(id)!!.let { it.patternCells to it.patternRow })
+        assertEquals("10" to 0, dao.getStep(id)!!.let { it.patternStitches to it.patternRow })
     }
 
     @Test
     fun addedStepsKeepTheirGrid() = runBlocking {
         projects.add("Hat", "", listOf(pattern(0).toNewStep()))
-        assertEquals("0123", dao.getAllSteps().single().patternCells)
+        assertEquals("0123" to "3001", dao.getAllSteps().single().let { it.patternStitches to it.patternColors })
     }
 
     @Test
     fun gridsResizeFromTheBottomRight() {
-        val grid = PaintedGrid(PatternType.Cables, 2, 2, "0123")
-        assertEquals("0123", grid.cellsFor(PatternType.Cables, 2, 2))
-        assertEquals("000123", grid.cellsFor(PatternType.Cables, 3, 2))
-        assertEquals("001023", grid.cellsFor(PatternType.Cables, 2, 3))
-        assertEquals("3", grid.cellsFor(PatternType.Cables, 1, 1))
-        assertNull(grid.cellsFor(PatternType.Colorwork, 2, 2))
-        assertEquals(3, grid.paintedCount)
+        val grid = PaintedGrid(2, 2, "0123", "3001")
+        assertEquals(grid, grid.resizedTo(2, 2))
+        assertEquals(PaintedGrid(3, 2, "000123", "003001"), grid.resizedTo(3, 2))
+        assertEquals(PaintedGrid(2, 3, "001023", "030001"), grid.resizedTo(2, 3))
+        assertEquals(PaintedGrid(1, 1, "3", "1"), grid.resizedTo(1, 1))
+        assertEquals(4, grid.paintedCount)
+        assertEquals(1, grid.copy(stitches = "0000", colors = "0200").paintedCount)
     }
 
     @Test
     fun aStepHasAPaintedGridOnlyWithPaintedCells() {
         val step = pattern(1).toNewStep()
-        assertEquals(PaintedGrid(PatternType.Cables, 2, 2, "0123"), step.paintedGrid())
-        assertNull(step.copy(patternCells = "0000").paintedGrid())
-        assertNull(step.copy(patternCells = null).paintedGrid())
-        assertNull(step.copy(patternCells = "012").paintedGrid())
+        assertEquals(PaintedGrid(2, 2, "0123", "3001"), step.paintedGrid())
+        assertEquals(PaintedGrid(2, 2, "0123", "0000"), step.copy(patternColors = null).paintedGrid())
+        assertEquals(PaintedGrid(2, 2, "0000", "3001"), step.copy(patternStitches = null).paintedGrid())
+        assertNull(step.copy(patternStitches = null, patternColors = null).paintedGrid())
+        assertNull(step.copy(patternStitches = "0000", patternColors = "0000").paintedGrid())
+        assertNull(step.copy(patternStitches = "012", patternColors = null).paintedGrid())
         assertNull(step.copy(type = StepType.Special).paintedGrid())
+    }
+
+    @Test
+    fun addedColorsAreKeptWithTheGrid() = runBlocking {
+        val grid = PaintedGrid(1, 4, "0000", "0451", listOf("Navy", "Hellgrün"))
+        val step = pattern(0).toNewStep().copy(
+            patternRows = 1, patternColumns = 4, patternStitches = grid.storedStitches,
+            patternColors = grid.storedColors, patternCustomColors = grid.storedCustomColors,
+        )
+        assertEquals(grid, step.paintedGrid())
+        projects.add("Hat", "", listOf(step))
+        assertEquals(grid, dao.getAllSteps().single().toNewStep().paintedGrid())
+        assertEquals(grid.customColors, grid.resizedTo(1, 2).customColors)
+    }
+
+    @Test
+    fun unusedAddedColorsGoAway() {
+        val grid = PaintedGrid(1, 4, "0000", "0631", listOf("Navy", "Teal", "Olive"))
+        assertEquals(PaintedGrid(1, 4, "0000", "0431", listOf("Olive")), grid.withoutUnusedColors())
+        assertNull(PaintedGrid(1, 1, "0", "0", listOf("Navy")).withoutUnusedColors().storedCustomColors)
+        val full = PaintedGrid(1, 2, "00", "0Z", List(PaintedGrid.MAX_CUSTOM_COLORS) { "c$it" })
+        assertEquals(PaintedGrid(1, 2, "00", "04", listOf("c31")), full.withoutUnusedColors())
+    }
+
+    @Test
+    fun unpaintedLayersAreNotStored() {
+        assertEquals("0123" to null, PaintedGrid.of(2, 2, "0123", "0000").let { it.storedStitches to it.storedColors })
+        assertEquals(null to "3001", PaintedGrid.of(2, 2, null, "3001").let { it.storedStitches to it.storedColors })
     }
 
     @Test
@@ -237,7 +266,7 @@ class RepositoryTest {
         assertEquals(ProjectStatus.Created to "Wool", copy.status to copy.description)
         val step = dao.getSteps(copy.id).single()
         assertEquals(0 to 0, step.progress to step.patternRow)
-        assertEquals("0123", step.patternCells)
+        assertEquals("0123" to "3001", step.patternStitches to step.patternColors)
     }
 
     @Test
