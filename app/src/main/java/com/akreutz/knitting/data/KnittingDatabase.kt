@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Step::class], version = 23, exportSchema = false)
+@Database(entities = [Project::class, Step::class], version = 23, exportSchema = true)
 abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
@@ -48,18 +48,20 @@ abstract class KnittingDatabase : RoomDatabase() {
 
         fun get(context: Context): KnittingDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    KnittingDatabase::class.java,
-                    "knitting.db",
-                )
-                    // Only versions before 19 are wiped; from 19 on, schema changes need a migration.
-                    .fallbackToDestructiveMigrationFrom(true, *IntArray(18) { it + 1 })
-                    .addMigrations(MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
-                    // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
-                    .setJournalMode(JournalMode.TRUNCATE)
-                    .build()
-                    .also { instance = it }
+                instance ?: build(context).also { instance = it }
             }
+
+        internal fun build(context: Context): KnittingDatabase =
+            Room.databaseBuilder(
+                context.applicationContext,
+                KnittingDatabase::class.java,
+                "knitting.db",
+            )
+                // Only versions before 19 are wiped; from 19 on, schema changes need a migration.
+                .fallbackToDestructiveMigrationFrom(true, *IntArray(18) { it + 1 })
+                .addMigrations(MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
+                // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
+                .setJournalMode(JournalMode.TRUNCATE)
+                .build()
     }
 }
