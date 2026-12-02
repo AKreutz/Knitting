@@ -4,36 +4,52 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Reads and changes projects and their steps; the counters are [CounterRepository]'s. Changes that take several
- * statements are made in one transaction, so they happen completely or not at all.
+ * Reads and changes projects, their parts and their steps; the counters are [CounterRepository]'s. Changes that take
+ * several statements are made in one transaction, so they happen completely or not at all.
  */
 class ProjectRepository(private val db: KnittingDatabase) {
     private val dao = db.projectDao()
 
     val projects: Flow<List<Project>> = dao.observeAll()
+    val parts: Flow<List<Part>> = dao.observeAllParts()
     val steps: Flow<List<Step>> = dao.observeAllSteps()
 
     suspend fun hasProjectInProgress(): Boolean = dao.getAll().any { it.status == ProjectStatus.InProgress }
 
-    /** Adds a project with [steps] in order; does nothing if [name] is blank. */
-    suspend fun add(name: String, description: String, steps: List<NewStep> = emptyList()) {
+    /** Adds a project made in one piece with [steps] in order; does nothing if [name] is blank. */
+    suspend fun add(name: String, description: String, steps: List<NewStep> = emptyList()) =
+        addWithParts(name, description, listOf(NewPart(steps = steps)))
+
+    /** Adds a project with [parts] in order, each with its steps in order; does nothing if [name] is blank. */
+    suspend fun addWithParts(name: String, description: String, parts: List<NewPart>) {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return
         db.withTransaction {
             val projectId = dao.insert(Project(name = trimmedName, description = description.trim().ifEmpty { null }))
-            steps.forEachIndexed { position, step -> dao.insertStep(step.toStep(projectId).copy(position = position)) }
+            // Every project has at least one part to hold its steps.
+            parts.ifEmpty { listOf(NewPart()) }.forEachIndexed { partPosition, part ->
+                val partId = dao.insertPart(
+                    Part(projectId = projectId, name = part.name.trim(), count = part.count.coerceIn(1, MAX_PART_COUNT), position = partPosition),
+                )
+                part.steps.forEachIndexed { position, step ->
+                    dao.insertStep(step.toStep(projectId, partId).copy(position = position))
+                }
+            }
         }
     }
 
     /**
-     * Saves the project form: [steps] is the final step list in order, [removedStepIds] the existing ones to delete.
-     * Edited steps keep the counters they have by now, not the ones they had when the form opened.
+     * Saves the project form: [parts] are the final parts in order, each with its final steps in order, and
+     * [removedPartIds] and [removedStepIds] the existing ones to delete. Edited steps keep the counters they have by now,
+     * not the ones they had when the form opened, as far as they still fit; a part knitted fewer times loses the
+     * counters of the copies it no longer has.
      */
     suspend fun edit(
         projectId: Long,
         name: String,
         description: String,
-        steps: List<FormStep> = emptyList(),
+        parts: List<FormPart>,
+        removedPartIds: List<Long> = emptyList(),
         removedStepIds: List<Long> = emptyList(),
     ) {
         val trimmedName = name.trim()
@@ -41,28 +57,93 @@ class ProjectRepository(private val db: KnittingDatabase) {
         db.withTransaction {
             dao.updateDetails(projectId, trimmedName, description.trim().ifEmpty { null })
             removedStepIds.forEach { dao.deleteStep(it) }
-            steps.forEachIndexed { position, formStep ->
-                when (formStep) {
-                    is FormStep.Existing -> {
-                        val edited = formStep.edited
-                        if (edited != null) {
-                            dao.getStep(formStep.step.id)?.let { dao.updateStep(it.withDefinition(edited)) }
-                        }
-                        dao.updateStepPosition(formStep.step.id, position)
-                    }
-                    is FormStep.Added -> dao.insertStep(formStep.step.toStep(projectId).copy(position = position))
+            removedPartIds.forEach { dao.deletePart(it) }
+            val partIds = parts.mapIndexed { partPosition, part ->
+                val count = part.count.coerceIn(1, MAX_PART_COUNT)
+                val partId = if (part.partId == 0L) {
+                    dao.insertPart(Part(projectId = projectId, name = part.name.trim(), count = count, position = partPosition))
+                } else {
+                    dao.updatePart(part.partId, part.name.trim(), count, partPosition)
+                    part.partId
                 }
+                part.steps.forEachIndexed { position, formStep ->
+                    when (formStep) {
+                        is FormStep.Existing -> {
+                            dao.updateStepPlace(formStep.step.id, partId, position)
+                            val edited = formStep.edited
+                            val step = dao.getStep(formStep.step.id)
+                            if (edited != null && step != null) {
+                                val updated = step.withDefinition(edited)
+                                dao.updateStep(updated)
+                                dao.getCounters(step.id).forEach { dao.upsertCounter(it.clampedTo(updated)) }
+                            }
+                        }
+                        is FormStep.Added -> dao.insertStep(formStep.step.toStep(projectId, partId).copy(position = position))
+                    }
+                }
+                partId to count
             }
+            // After the steps found their parts, so the counters of a step moved to a part with fewer copies go too.
+            partIds.forEach { (partId, count) -> dao.deleteCountersFrom(partId, count) }
         }
     }
 
-    /** Adds a new Created project named [name] with the project's description and a fresh copy of its steps. */
+    /** Adds a new Created project named [name] with the project's description and a fresh copy of its parts and steps. */
     suspend fun duplicate(projectId: Long, name: String) = db.withTransaction {
         val project = dao.getProject(projectId) ?: return@withTransaction
         val copyId = dao.insert(Project(name = name, description = project.description))
+        val steps = dao.getSteps(projectId).groupBy { it.partId }
         // Counters start over; the charted grids are kept.
-        dao.getSteps(projectId).forEach {
-            dao.insertStep(it.copy(id = 0, projectId = copyId, progress = 0, patternRow = 0))
+        dao.getParts(projectId).forEach { part ->
+            val partId = dao.insertPart(part.copy(id = 0, projectId = copyId))
+            steps[part.id].orEmpty().forEach { dao.insertStep(it.copy(id = 0, projectId = copyId, partId = partId)) }
+        }
+    }
+
+    /**
+     * Makes the projects [otherIds] parts of the project [projectId], which is then named [name], and removes them as
+     * projects. Their parts follow the project's own, in the order given, and keep their steps and counters. A part
+     * without a name, as every project made in one piece has, is named after the project it came from, so that "Left
+     * sock" and "Right sock" become the parts of "Socks". The combined project is in progress if any of them was, and
+     * finished only if all were.
+     */
+    suspend fun combine(projectId: Long, otherIds: List<Long>, name: String) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
+        db.withTransaction {
+            val project = dao.getProject(projectId) ?: return@withTransaction
+            val others = otherIds.distinct().filter { it != projectId }.mapNotNull { dao.getProject(it) }
+            if (others.isEmpty()) return@withTransaction
+            var position = 0
+            for (source in listOf(project) + others) {
+                dao.getParts(source.id).forEach { part ->
+                    dao.movePart(part.id, projectId, part.name.ifBlank { source.name }, position++)
+                }
+                if (source.id != projectId) {
+                    dao.moveSteps(source.id, projectId)
+                    dao.delete(source.id)
+                }
+            }
+            val all = listOf(project) + others
+            val status = when {
+                all.any { it.status == ProjectStatus.InProgress } -> ProjectStatus.InProgress
+                all.all { it.status == ProjectStatus.Finished } -> ProjectStatus.Finished
+                // Some finished, the rest not started: knitting goes on.
+                all.any { it.status == ProjectStatus.Finished } -> ProjectStatus.InProgress
+                else -> ProjectStatus.Created
+            }
+            // The earliest start, or today for a project that only gets started by combining.
+            val startedAt = if (status == ProjectStatus.Created) {
+                null
+            } else {
+                all.mapNotNull { it.startedAt }.minOrNull() ?: System.currentTimeMillis()
+            }
+            val completedAt = all.mapNotNull { it.completedAt }.maxOrNull()
+                ?.takeIf { status == ProjectStatus.Finished }
+            val description = project.description ?: others.firstNotNullOfOrNull { it.description }
+            dao.updateDetails(projectId, trimmedName, description)
+            dao.updateStatus(projectId, status, startedAt, completedAt)
+            dao.updateActivePart(projectId, null, 0)
         }
     }
 
@@ -78,8 +159,11 @@ class ProjectRepository(private val db: KnittingDatabase) {
         }
         val completedAt = if (status == ProjectStatus.Finished) project.completedAt ?: now else null
         dao.updateStatus(projectId, status, startedAt, completedAt)
-        // A reset starts the project over, so its step counters go back to 0 too.
-        if (status == ProjectStatus.Created) dao.resetStepProgress(projectId)
+        // A reset starts the project over, so its counters go back to 0 and it starts with its first part again.
+        if (status == ProjectStatus.Created) {
+            dao.deleteCounters(projectId)
+            dao.updateActivePart(projectId, null, 0)
+        }
     }
 
     suspend fun delete(projectId: Long) = dao.delete(projectId)

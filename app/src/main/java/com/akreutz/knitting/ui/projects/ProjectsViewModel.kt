@@ -4,11 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.akreutz.knitting.data.DataContainer
-import com.akreutz.knitting.data.FormStep
-import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.FormPart
+import com.akreutz.knitting.data.NewPart
+import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
+import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.data.Step
+import com.akreutz.knitting.data.TrackedPart
+import com.akreutz.knitting.data.TrackedStep
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -26,20 +30,34 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         .map { steps -> steps.groupBy { it.projectId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val partsByProject: StateFlow<Map<Long, List<Part>>> = repository.parts
+        .map { parts -> parts.groupBy { it.projectId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Every project's part copies with their counters, by project id. */
+    val trackingByProject: StateFlow<Map<Long, ProjectTracking>> = counters.tracking
+        .map { tracking -> tracking.associateBy { it.project.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** Reads the database once, since [projects] starts out empty before Room has delivered anything. */
     suspend fun hasProjectInProgress(): Boolean = repository.hasProjectInProgress()
 
     /** Moves the step's count one tap of its + ([delta] = 1) or - (-1) button. */
-    fun stepCount(step: Step, delta: Int) {
-        viewModelScope.launch { counters.stepCount(step.id, delta) }
+    fun stepCount(step: TrackedStep, delta: Int) {
+        viewModelScope.launch { counters.stepCount(step.id, step.copy, delta) }
     }
 
     /**
      * Moves a pattern step one row forward or back, where finishing a repeat's last row completes that repeat, or a
      * shaping step one round, where the last round of its interval makes the increase or decrease.
      */
-    fun stepPatternRow(step: Step, delta: Int) {
-        viewModelScope.launch { counters.stepPatternRow(step.id, delta) }
+    fun stepPatternRow(step: TrackedStep, delta: Int) {
+        viewModelScope.launch { counters.stepPatternRow(step.id, step.copy, delta) }
+    }
+
+    /** Makes [part] the part copy the project is worked on, here and on the watch and in the browser. */
+    fun selectPart(project: Project, part: TrackedPart) {
+        viewModelScope.launch { counters.selectPart(project.id, part.part.id, part.copy) }
     }
 
     fun setStatus(project: Project, status: ProjectStatus) {
@@ -50,25 +68,34 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { repository.delete(project.id) }
     }
 
-    /** Saves the project form: [steps] is the final step list in order, [removedSteps] the existing ones to delete. */
+    /**
+     * Saves the project form: [parts] are the final parts in order with their steps, [removedParts] and [removedSteps]
+     * the existing ones to delete.
+     */
     fun editProject(
         project: Project,
         name: String,
         description: String,
-        steps: List<FormStep>,
+        parts: List<FormPart>,
+        removedParts: List<Long>,
         removedSteps: List<Step>,
     ) {
         viewModelScope.launch {
-            repository.edit(project.id, name, description, steps, removedSteps.map { it.id })
+            repository.edit(project.id, name, description, parts, removedParts, removedSteps.map { it.id })
         }
     }
 
-    /** Adds a new Created project named [name] with [project]'s description and a fresh copy of its steps. */
+    /** Adds a new Created project named [name] with [project]'s description and a fresh copy of its parts and steps. */
     fun duplicateProject(project: Project, name: String) {
         viewModelScope.launch { repository.duplicate(project.id, name) }
     }
 
-    fun addProject(name: String, description: String, steps: List<NewStep>) {
-        viewModelScope.launch { repository.add(name, description, steps) }
+    /** Makes [others] parts of [project], which is then named [name]; see [com.akreutz.knitting.data.ProjectRepository.combine]. */
+    fun combineProjects(project: Project, others: List<Long>, name: String) {
+        viewModelScope.launch { repository.combine(project.id, others, name) }
+    }
+
+    fun addProject(name: String, description: String, parts: List<NewPart>) {
+        viewModelScope.launch { repository.addWithParts(name, description, parts) }
     }
 }

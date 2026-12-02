@@ -49,8 +49,9 @@ fun Step.toNewStep() = NewStep(
     targetMm = targetMm,
 )
 
-fun NewStep.toStep(projectId: Long) = Step(
+fun NewStep.toStep(projectId: Long, partId: Long) = Step(
     projectId = projectId,
+    partId = partId,
     name = name.trim(),
     type = type,
     color = color,
@@ -80,24 +81,20 @@ sealed interface FormStep : Serializable {
 }
 
 /**
- * This step redefined as [new], grid included, keeping its identity, its position and what is still valid of its counters.
- * Must be called on the step as it is in the database, as its counters may have moved since a form showed it.
+ * A part in the project form with its steps in order: an existing one when [partId] is set, else one added in this form.
+ * [key] tells the form's parts apart while they are moved around.
  */
-fun Step.withDefinition(new: NewStep): Step {
-    val updated = new.toStep(projectId).copy(
-        id = id,
-        position = position,
-    )
-    // Keep the counters, but never beyond the edited targets (e.g. fewer repeats than done).
-    val target = updated.progressTarget() ?: 0
-    val keptProgress = progress.coerceIn(0, target)
-    val rows = updated.patternRows
-    val keptRow = if (updated.type == StepType.Pattern && rows != null && (updated.trackInCm || keptProgress < target)) {
-        patternRow.coerceIn(0, rows - 1)
-    } else if (updated.usesShapingRounds() && keptProgress < target) {
-        patternRow.coerceIn(0, (updated.shapingInterval ?: 1) - 1)
-    } else {
-        0
-    }
-    return updated.copy(progress = keptProgress, patternRow = keptRow)
-}
+data class FormPart(
+    val partId: Long = 0,
+    val name: String = "",
+    val count: Int = 1,
+    val steps: List<FormStep> = emptyList(),
+    val key: Long = partId,
+) : Serializable
+
+/** A part of a new project and its steps. */
+data class NewPart(val name: String = "", val count: Int = 1, val steps: List<NewStep> = emptyList())
+
+/** This step redefined as [new], grid included, keeping its identity, its part and its position. */
+fun Step.withDefinition(new: NewStep): Step =
+    new.toStep(projectId, partId).copy(id = id, position = position)

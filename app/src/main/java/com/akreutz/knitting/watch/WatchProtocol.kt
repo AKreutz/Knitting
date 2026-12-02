@@ -20,7 +20,8 @@ sealed interface WatchCommand {
  * The messages exchanged with the watch app: small maps of strings and ints, as Connect IQ limits message size.
  *
  * Watch to phone: `{"cmd": "inc" | "dec" | "sync"}`.
- * Phone to watch: `{"p": project, "s": step, "t": step type, "prog": n, "max": n, "inc": n, "dec": n}`, plus `"row"`
+ * Phone to watch: `{"p": project, followed by " · " and the part copy worked on (e.g. "Socks · Sock 2") when it has
+ * parts, "s": step, "t": step type, "prog": n, "max": n, "inc": n, "dec": n}`, plus `"row"`
  * and `"rows"` for pattern steps (and for increases and decreases worked every few rounds, where they are the
  * rounds of the interval) and `"cm": 1` when the counts are millimeters; `{"idle": 1}` when there is nothing
  * to count. `inc` and `dec` are how much one tap adds or removes, in the units of `prog` (one row for a pattern step),
@@ -41,23 +42,25 @@ object WatchProtocol {
     }
 
     fun encode(current: CurrentCounter?): Map<String, Any> {
-        val step = current?.step ?: return mapOf("idle" to 1)
+        val tracked = current?.step ?: return mapOf("idle" to 1)
+        val step = tracked.step
+        val project = listOfNotNull(current.project.name, current.partLabel).joinToString(" · ")
         val byRow = step.type == StepType.Pattern || step.usesShapingRounds()
         val message = mutableMapOf<String, Any>(
-            "p" to current.project.name.take(MAX_NAME_LENGTH),
+            "p" to project.take(MAX_NAME_LENGTH),
             "s" to step.name.take(MAX_NAME_LENGTH),
             "t" to step.type.name,
-            "prog" to step.progress,
+            "prog" to tracked.progress,
             "max" to (step.progressTarget() ?: 0),
-            "inc" to if (byRow) 1 else step.increment(),
-            "dec" to if (byRow) 1 else step.decrement(),
+            "inc" to if (byRow) 1 else tracked.increment(),
+            "dec" to if (byRow) 1 else tracked.decrement(),
         )
         if (step.type == StepType.Pattern) {
-            message["row"] = step.patternRow
+            message["row"] = tracked.patternRow
             message["rows"] = step.patternRows ?: 0
         } else if (step.usesShapingRounds()) {
             // The watch counts these like the rows of a pattern: the rounds of the interval.
-            message["row"] = step.patternRow
+            message["row"] = tracked.patternRow
             message["rows"] = step.shapingInterval ?: 0
         }
         if (step.trackInCm) message["cm"] = 1

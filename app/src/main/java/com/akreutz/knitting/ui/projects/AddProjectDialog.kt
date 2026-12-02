@@ -2,6 +2,7 @@ package com.akreutz.knitting.ui.projects
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +17,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +41,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
+import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.FormStep
+import com.akreutz.knitting.data.MAX_PART_COUNT
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
@@ -61,9 +68,30 @@ private fun FormStep.gridChanged(): Boolean = when (this) {
 private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }
 
+/** Another project whose steps the form can copy, with its parts in order, each with its steps in order. */
+internal data class CopySource(val project: Project, val parts: List<Pair<Part, List<Step>>>)
+
+/** The form's parts for [parts] and their [steps]; a new project starts with one part without a name. */
+private fun initialFormParts(parts: List<Part>, steps: List<Step>): List<FormPart> {
+    if (parts.isEmpty()) return listOf(FormPart(key = -1))
+    val stepsByPart = steps.groupBy { it.partId }
+    return parts.map { part ->
+        FormPart(
+            partId = part.id,
+            name = part.name,
+            count = part.count,
+            steps = stepsByPart[part.id].orEmpty().map { FormStep.Existing(it) },
+        )
+    }
+}
+
+/** A project made in one piece: its only part has no name and is knitted once, so the form need not show parts. */
+private fun List<FormPart>.isOnePiece(): Boolean = size == 1 && single().name.isBlank() && single().count == 1
+
 /**
- * The project form, used to create and to edit a project. Steps are managed here too: [existingSteps]
- * can be edited, reordered or removed and new ones added, and all changes are handed to [onConfirm] together.
+ * The project form, used to create and to edit a project. Parts and steps are managed here too: [existingParts]
+ * with their [existingSteps] can be edited, reordered or removed and new ones added, and all changes are handed to
+ * [onConfirm] together. A project made in one piece shows just its steps until the user divides it into parts.
  */
 @Composable
 internal fun AddProjectDialog(
@@ -71,14 +99,16 @@ internal fun AddProjectDialog(
     onConfirm: (
         name: String,
         description: String,
-        steps: List<FormStep>,
+        parts: List<FormPart>,
+        removedPartIds: List<Long>,
         removedSteps: List<Step>,
     ) -> Unit,
     initialName: String = "",
     initialDescription: String = "",
+    existingParts: List<Part> = emptyList(),
     existingSteps: List<Step> = emptyList(),
     /** Other projects with their steps, which steps can be copied from. */
-    otherProjects: List<Pair<Project, List<Step>>> = emptyList(),
+    otherProjects: List<CopySource> = emptyList(),
     onDelete: (() -> Unit)? = null,
     @StringRes titleRes: Int = R.string.add_project_title,
     @StringRes confirmRes: Int = R.string.add,
@@ -86,19 +116,31 @@ internal fun AddProjectDialog(
     var name by rememberSaveable { mutableStateOf(initialName) }
     var description by rememberSaveable { mutableStateOf(initialDescription) }
     // Saveable, so that rotating the phone does not lose painted grids.
-    var steps by rememberSaveable { mutableStateOf(existingSteps.map<Step, FormStep> { FormStep.Existing(it) }) }
+    var parts by rememberSaveable { mutableStateOf(initialFormParts(existingParts, existingSteps)) }
+    var showParts by rememberSaveable { mutableStateOf(!parts.isOnePiece()) }
+    // Keys for parts added in this form, below those of existing parts (their ids) and of the first new part (-1).
+    var nextKey by rememberSaveable { mutableStateOf(-2L) }
+    var removedPartIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var removedSteps by rememberSaveable { mutableStateOf(emptyList<Step>()) }
-    var showAddStep by rememberSaveable { mutableStateOf(false) }
-    var showCopySteps by rememberSaveable { mutableStateOf(false) }
-    var indexBeingEdited by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The key of the part a step is being added to, or copied steps are going to.
+    var addStepTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    var copyStepsTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    var stepBeingEdited by rememberSaveable { mutableStateOf<Pair<Long, Int>?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+
+    fun updatePart(key: Long, change: (FormPart) -> FormPart) {
+        parts = parts.map { if (it.key == key) change(it) else it }
+    }
+
+    val allSteps = parts.flatMap { it.steps }
+    val namesMissing = parts.size > 1 && parts.any { it.name.isBlank() }
 
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
-        confirmEnabled = name.isNotBlank(),
-        onConfirm = { onConfirm(name, description, steps, removedSteps) },
-        onDismiss = { if (steps.any { it.gridChanged() }) confirmDiscard = true else onDismiss() },
+        confirmEnabled = name.isNotBlank() && !namesMissing,
+        onConfirm = { onConfirm(name, description, parts, removedPartIds, removedSteps) },
+        onDismiss = { if (allSteps.any { it.gridChanged() }) confirmDiscard = true else onDismiss() },
     ) {
         FormSection(stringResource(R.string.section_details)) {
             OutlinedTextField(
@@ -118,31 +160,77 @@ internal fun AddProjectDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        FormSection(stringResource(R.string.project_steps)) {
-            steps.forEachIndexed { index, formStep ->
-                val shown = formStep.newStep()
-                FormStepRow(
-                    name = shown.name.trim(),
-                    type = shown.type,
-                    onClick = { indexBeingEdited = index },
-                    onMoveUp = if (index > 0) ({ steps = steps.moved(index, index - 1) }) else null,
-                    onMoveDown = if (index < steps.lastIndex) ({ steps = steps.moved(index, index + 1) }) else null,
-                    onRemove = {
-                        (formStep as? FormStep.Existing)?.let { removedSteps = removedSteps + it.step }
-                        steps = steps.filterIndexed { i, _ -> i != index }
-                    },
-                )
-            }
-            OutlinedButton(onClick = { showAddStep = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(Spacing.xs))
-                Text(stringResource(R.string.add_step))
-            }
-            if (otherProjects.isNotEmpty()) {
-                OutlinedButton(onClick = { showCopySteps = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+        FormSection(stringResource(if (showParts) R.string.project_parts else R.string.project_steps)) {
+            parts.forEachIndexed { partIndex, part ->
+                if (showParts) {
+                    if (partIndex > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    FormPartHeader(
+                        part = part,
+                        nameMissing = namesMissing && part.name.isBlank(),
+                        onNameChange = { newName -> updatePart(part.key) { it.copy(name = newName) } },
+                        onCountChange = { count -> updatePart(part.key) { it.copy(count = count) } },
+                        onMoveUp = if (partIndex > 0) ({ parts = parts.moved(partIndex, partIndex - 1) }) else null,
+                        onMoveDown = if (partIndex < parts.lastIndex) ({ parts = parts.moved(partIndex, partIndex + 1) }) else null,
+                        // The last part stays: every project has one to hold its steps.
+                        onRemove = if (parts.size > 1) {
+                            {
+                                if (part.partId != 0L) removedPartIds = removedPartIds + part.partId
+                                parts = parts.filter { it.key != part.key }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                part.steps.forEachIndexed { index, formStep ->
+                    val shown = formStep.newStep()
+                    FormStepRow(
+                        name = shown.name.trim(),
+                        type = shown.type,
+                        onClick = { stepBeingEdited = part.key to index },
+                        onMoveUp = if (index > 0) ({ updatePart(part.key) { it.copy(steps = it.steps.moved(index, index - 1)) } }) else null,
+                        onMoveDown = if (index < part.steps.lastIndex) {
+                            { updatePart(part.key) { it.copy(steps = it.steps.moved(index, index + 1)) } }
+                        } else {
+                            null
+                        },
+                        onRemove = {
+                            (formStep as? FormStep.Existing)?.let { removedSteps = removedSteps + it.step }
+                            updatePart(part.key) { it.copy(steps = it.steps.filterIndexed { i, _ -> i != index }) }
+                        },
+                    )
+                }
+                OutlinedButton(onClick = { addStepTo = part.key }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(Spacing.xs))
-                    Text(stringResource(R.string.copy_steps))
+                    Text(stringResource(R.string.add_step))
+                }
+                if (otherProjects.isNotEmpty()) {
+                    OutlinedButton(onClick = { copyStepsTo = part.key }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text(stringResource(R.string.copy_steps))
+                    }
+                }
+            }
+            if (showParts) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OutlinedButton(
+                    onClick = {
+                        parts = parts + FormPart(key = nextKey)
+                        nextKey -= 1
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(stringResource(R.string.add_part))
+                }
+            } else {
+                TextButton(onClick = { showParts = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.split_into_parts))
                 }
             }
         }
@@ -162,55 +250,118 @@ internal fun AddProjectDialog(
         DiscardGridChangesDialog(onDismiss = { confirmDiscard = false }, onConfirm = onDismiss)
     }
 
-    if (showCopySteps) {
+    copyStepsTo?.let { key ->
         CopyStepsDialog(
             projects = otherProjects,
-            onDismiss = { showCopySteps = false },
+            onDismiss = { copyStepsTo = null },
             onConfirm = { picked ->
-                steps = steps + picked.map { FormStep.Added(it.toNewStep()) }
-                showCopySteps = false
+                updatePart(key) { part -> part.copy(steps = part.steps + picked.map { FormStep.Added(it.toNewStep()) }) }
+                copyStepsTo = null
             },
         )
     }
 
-    if (showAddStep) {
-        AddStepDialog(
-            stepNumber = steps.size + 1,
-            otherSteps = steps.map { it.newStep() },
-            onDismiss = { showAddStep = false },
-            onConfirm = {
-                steps = steps + FormStep.Added(it)
-                showAddStep = false
-            },
-        )
+    addStepTo?.let { key ->
+        val part = parts.firstOrNull { it.key == key }
+        if (part == null) {
+            addStepTo = null
+        } else {
+            AddStepDialog(
+                stepNumber = part.steps.size + 1,
+                otherSteps = allSteps.map { it.newStep() },
+                onDismiss = { addStepTo = null },
+                onConfirm = { added ->
+                    updatePart(key) { it.copy(steps = it.steps + FormStep.Added(added)) }
+                    addStepTo = null
+                },
+            )
+        }
     }
 
-    indexBeingEdited?.let { index ->
-        val current = steps.getOrNull(index)
+    stepBeingEdited?.let { (key, index) ->
+        val current = parts.firstOrNull { it.key == key }?.steps?.getOrNull(index)
         if (current == null) {
-            indexBeingEdited = null
+            stepBeingEdited = null
         } else {
             AddStepDialog(
                 stepNumber = 0,
                 initial = current.newStep(),
-                otherSteps = steps.filterIndexed { i, _ -> i != index }.map { it.newStep() },
+                otherSteps = allSteps.filter { it !== current }.map { it.newStep() },
                 titleRes = R.string.edit_step_title,
                 confirmRes = R.string.save,
-                onDismiss = { indexBeingEdited = null },
+                onDismiss = { stepBeingEdited = null },
                 onConfirm = { updated ->
-                    steps = steps.mapIndexed { i, s ->
-                        if (i != index) {
-                            s
-                        } else {
-                            when (s) {
-                                is FormStep.Existing -> s.copy(edited = updated)
-                                is FormStep.Added -> FormStep.Added(updated)
-                            }
-                        }
+                    updatePart(key) { part ->
+                        part.copy(
+                            steps = part.steps.mapIndexed { i, s ->
+                                if (i != index) {
+                                    s
+                                } else {
+                                    when (s) {
+                                        is FormStep.Existing -> s.copy(edited = updated)
+                                        is FormStep.Added -> FormStep.Added(updated)
+                                    }
+                                }
+                            },
+                        )
                     }
-                    indexBeingEdited = null
+                    stepBeingEdited = null
                 },
             )
+        }
+    }
+}
+
+/**
+ * The head of a part in the form: its name, how many times it is knitted, and buttons to move and remove it; the
+ * part's steps follow below it.
+ */
+@Composable
+private fun FormPartHeader(
+    part: FormPart,
+    nameMissing: Boolean,
+    onNameChange: (String) -> Unit,
+    onCountChange: (Int) -> Unit,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                value = part.name,
+                onValueChange = onNameChange,
+                label = { Text(stringResource(R.string.part_name)) },
+                isError = nameMissing,
+                supportingText = if (nameMissing) ({ Text(stringResource(R.string.part_name_required)) }) else null,
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            if (onRemove != null) {
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.remove_part),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.part_count, part.count),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { onCountChange(part.count - 1) }, enabled = part.count > 1) {
+                Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.part_count_less))
+            }
+            IconButton(onClick = { onCountChange(part.count + 1) }, enabled = part.count < MAX_PART_COUNT) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.part_count_more))
+            }
+            MoveButton(Icons.Filled.KeyboardArrowUp, R.string.move_part_up, onMoveUp)
+            MoveButton(Icons.Filled.KeyboardArrowDown, R.string.move_part_down, onMoveDown)
         }
     }
 }
@@ -275,6 +426,6 @@ private fun MoveButton(icon: ImageVector, @StringRes description: Int, onClick: 
 @Composable
 fun AddProjectDialogPreview() {
     KnittingTheme {
-        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _ -> })
+        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _, _ -> })
     }
 }

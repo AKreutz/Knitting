@@ -4,8 +4,9 @@ import com.akreutz.knitting.data.CurrentCounter
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
-import com.akreutz.knitting.data.StepCounter
+import com.akreutz.knitting.data.CounterValue
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.counterAfterStepping
 import com.akreutz.knitting.data.currentCounter
 import com.akreutz.knitting.data.tapTarget
@@ -27,99 +28,103 @@ import org.junit.Test
 class WatchTest {
     private val project = Project(id = 1, name = "Scarf", description = null, status = ProjectStatus.InProgress)
 
-    private fun rows(id: Long, progress: Int, target: Int = 10, projectId: Long = 1) = Step(
-        id = id, projectId = projectId, name = "Rows $id", type = StepType.PlainRows, targetRows = target, progress = progress,
+    private fun rows(id: Long, progress: Int, target: Int = 10, projectId: Long = 1) = TrackedStep(
+        Step(id = id, projectId = projectId, name = "Rows $id", type = StepType.PlainRows, targetRows = target),
+        progress = progress,
     )
 
-    private fun pattern(progress: Int = 0, patternRow: Int = 0, trackInCm: Boolean = false) = Step(
-        id = 9, projectId = 1, name = "Lace", type = StepType.Pattern, patternRows = 4, patternRepeats = 3,
-        trackInCm = trackInCm, targetMm = 100, progress = progress, patternRow = patternRow,
+    private fun pattern(progress: Int = 0, patternRow: Int = 0, trackInCm: Boolean = false) = TrackedStep(
+        Step(
+            id = 9, projectId = 1, name = "Lace", type = StepType.Pattern, patternRows = 4, patternRepeats = 3,
+            trackInCm = trackInCm, targetMm = 100,
+        ),
+        progress = progress,
+        patternRow = patternRow,
     )
+
+    /** [step] counted to [progress]. */
+    private fun at(step: Step, progress: Int) = TrackedStep(step, progress = progress)
 
     @Test
     fun currentStepIsTheFirstUnfinishedOne() {
         val steps = listOf(rows(1, 10), rows(2, 3), rows(3, 0))
-        assertEquals(2L, currentCounter(listOf(project), steps)?.step?.id)
+        assertEquals(2L, currentCounter(tracking(listOf(project), steps))?.step?.id)
     }
 
     @Test
     fun currentStepIsTheLastOneWhenAllAreDone() {
         val steps = listOf(rows(1, 10), rows(2, 10))
-        assertEquals(2L, currentCounter(listOf(project), steps)?.step?.id)
+        assertEquals(2L, currentCounter(tracking(listOf(project), steps))?.step?.id)
     }
 
     @Test
     fun noCurrentStepWithoutAnInProgressProject() {
         val created = project.copy(status = ProjectStatus.Created)
-        assertNull(currentCounter(listOf(created), listOf(rows(1, 0))))
-        assertNull(currentCounter(emptyList(), emptyList()))
+        assertNull(currentCounter(tracking(listOf(created), listOf(rows(1, 0)))))
+        assertNull(currentCounter(emptyList()))
     }
 
     @Test
     fun currentStepIgnoresOtherProjects() {
         val steps = listOf(rows(1, 0, projectId = 2), rows(2, 4))
-        assertEquals(2L, currentCounter(listOf(project), steps)?.step?.id)
+        assertEquals(2L, currentCounter(tracking(listOf(project), steps))?.step?.id)
     }
 
     @Test
     fun countingBackFromTheStartOfAStepWorksOnThePreviousStep() {
         val steps = listOf(rows(1, 10), rows(2, 0), rows(3, 0))
-        assertEquals(1L, tapTarget(listOf(project), steps, -1)?.id)
-        assertEquals(2L, tapTarget(listOf(project), steps, 1)?.id)
+        assertEquals(1L, tapTarget(tracking(listOf(project), steps), -1)?.id)
+        assertEquals(2L, tapTarget(tracking(listOf(project), steps), 1)?.id)
     }
 
     @Test
     fun countingBackWithinAStepStaysOnIt() {
         val steps = listOf(rows(1, 10), rows(2, 1))
-        assertEquals(2L, tapTarget(listOf(project), steps, -1)?.id)
+        assertEquals(2L, tapTarget(tracking(listOf(project), steps), -1)?.id)
     }
 
     @Test
     fun countingBackFromTheFirstStepDoesNothing() {
-        assertNull(tapTarget(listOf(project), listOf(rows(1, 0), rows(2, 0)), -1))
+        assertNull(tapTarget(tracking(listOf(project), listOf(rows(1, 0), rows(2, 0))), -1))
     }
 
     @Test
     fun countingBackFromARepeatsFirstRowStaysOnThePattern() {
         val steps = listOf(rows(1, 10), pattern(progress = 1, patternRow = 0))
-        assertEquals(9L, tapTarget(listOf(project), steps, -1)?.id)
+        assertEquals(9L, tapTarget(tracking(listOf(project), steps), -1)?.id)
         val midRepeat = listOf(rows(1, 10), pattern(progress = 0, patternRow = 2))
-        assertEquals(9L, tapTarget(listOf(project), midRepeat, -1)?.id)
+        assertEquals(9L, tapTarget(tracking(listOf(project), midRepeat), -1)?.id)
     }
 
     @Test
     fun steppingMovesOneCountOrOneCentimeter() {
-        assertEquals(StepCounter(4, 0), rows(1, 3).counterAfterStepping(1))
-        assertEquals(StepCounter(0, 0), rows(1, 0).counterAfterStepping(-1))
-        val cm = Step(projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100, progress = 25)
-        assertEquals(StepCounter(35, 0), cm.counterAfterStepping(1))
+        assertEquals(CounterValue(4, 0), rows(1, 3).counterAfterStepping(1))
+        assertEquals(CounterValue(0, 0), rows(1, 0).counterAfterStepping(-1))
+        val cm = at(Step(projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100), 25)
+        assertEquals(CounterValue(35, 0), cm.counterAfterStepping(1))
     }
 
     @Test
     fun steppingCastOnMovesTenStitchesLikeTheButtons() {
-        fun castOn(progress: Int) = Step(
-            projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 25, progress = progress,
-        )
-        assertEquals(StepCounter(10, 0), castOn(0).counterAfterStepping(1))
-        assertEquals(StepCounter(25, 0), castOn(20).counterAfterStepping(1))
-        assertEquals(StepCounter(20, 0), castOn(25).counterAfterStepping(-1))
-        assertEquals(StepCounter(10, 0), castOn(20).counterAfterStepping(-1))
+        fun castOn(progress: Int) = at(Step(projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 25), progress)
+        assertEquals(CounterValue(10, 0), castOn(0).counterAfterStepping(1))
+        assertEquals(CounterValue(25, 0), castOn(20).counterAfterStepping(1))
+        assertEquals(CounterValue(20, 0), castOn(25).counterAfterStepping(-1))
+        assertEquals(CounterValue(10, 0), castOn(20).counterAfterStepping(-1))
     }
 
     @Test
     fun steppingCentimetersRemovesAPartialCentimeterFirst() {
-        fun body(progress: Int) = Step(
-            projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100, progress = progress,
-        )
-        assertEquals(StepCounter(20, 0), body(25).counterAfterStepping(-1))
-        assertEquals(StepCounter(10, 0), body(20).counterAfterStepping(-1))
-        assertEquals(StepCounter(100, 0), body(95).counterAfterStepping(1))
+        fun body(progress: Int) = at(Step(projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100), progress)
+        assertEquals(CounterValue(20, 0), body(25).counterAfterStepping(-1))
+        assertEquals(CounterValue(10, 0), body(20).counterAfterStepping(-1))
+        assertEquals(CounterValue(100, 0), body(95).counterAfterStepping(1))
     }
 
     @Test
     fun steppingAPatternMovesOneRow() {
-        assertEquals(StepCounter(1, 0), pattern(progress = 0, patternRow = 3).counterAfterStepping(1))
-        assertEquals(StepCounter(0, 3), pattern(progress = 1).counterAfterStepping(-1))
+        assertEquals(CounterValue(1, 0), pattern(progress = 0, patternRow = 3).counterAfterStepping(1))
+        assertEquals(CounterValue(0, 3), pattern(progress = 1).counterAfterStepping(-1))
     }
 
     @Test
@@ -151,14 +156,19 @@ class WatchTest {
 
     @Test
     fun encodesTheAmountOfEachTapLikeTheButtons() {
-        val castOn = Step(projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 25, progress = 25)
+        val castOn = at(Step(projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 25), 25)
         val encoded = WatchProtocol.encode(CurrentCounter(project, castOn))
         assertEquals(10, encoded["inc"])
         assertEquals(5, encoded["dec"])
-        val cm = Step(projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100, progress = 25)
+        val cm = at(Step(projectId = 1, name = "Body", type = StepType.PlainRows, trackInCm = true, targetMm = 100), 25)
         val encodedCm = WatchProtocol.encode(CurrentCounter(project, cm))
         assertEquals(10, encodedCm["inc"])
         assertEquals(5, encodedCm["dec"])
+    }
+
+    @Test
+    fun namesThePartCopyAfterTheProject() {
+        assertEquals("Socks · Sock 2", WatchProtocol.encode(CurrentCounter(project.copy(name = "Socks"), rows(1, 0), "Sock 2"))["p"])
     }
 
     @Test

@@ -18,14 +18,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,8 +61,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.Project
-import com.akreutz.knitting.data.Step
+import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.TrackedPart
+import com.akreutz.knitting.data.TrackedStep
+import com.akreutz.knitting.data.isDone
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.data.weightedProgress
@@ -65,22 +73,28 @@ import com.akreutz.knitting.ui.theme.Spacing
 import java.util.concurrent.TimeUnit
 
 /**
- * The card for a project being knitted: overall progress up top, the step to work on right now
- * front and center with its counter or pattern grid, and the remaining steps tucked away below.
+ * The card for a project being knitted: overall progress up top, the part copies to pick from when the
+ * project has several, the step to work on right now front and center with its counter or pattern grid,
+ * and the remaining steps of the part copy tucked away below.
  */
 @Composable
 internal fun InProgressProjectCard(
-    project: Project,
-    steps: List<Step>,
+    tracking: ProjectTracking,
     modifier: Modifier = Modifier,
     onResetClick: (() -> Unit)? = null,
     onFinishClick: (() -> Unit)? = null,
-    onCountStep: ((Step, Int) -> Unit)? = null,
-    onPatternRowStep: ((Step, Int) -> Unit)? = null,
+    onCountStep: ((TrackedStep, Int) -> Unit)? = null,
+    onPatternRowStep: ((TrackedStep, Int) -> Unit)? = null,
+    onSelectPart: ((TrackedPart) -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.medium
-    val countable = steps.filter { it.progressTarget() != null }
+    val project = tracking.project
+    // Progress and finishing cover every copy of every part; the steps shown are those of the active copy.
+    val allSteps = tracking.steps
+    val countable = allSteps.filter { it.step.progressTarget() != null }
     val doneCount = countable.count { it.isDone() }
+    val active = tracking.active
+    val steps = active?.steps.orEmpty()
     val current = steps.currentStep()
     // With no current step everything is done, so every step counts as previous.
     val currentIndex = steps.indexOfFirst { it.id == current?.id }.takeIf { it >= 0 } ?: steps.size
@@ -121,7 +135,7 @@ internal fun InProgressProjectCard(
                     modifier = Modifier.padding(top = Spacing.xs),
                 )
             }
-            val overallProgress = steps.weightedProgress()
+            val overallProgress = allSteps.weightedProgress()
             if (countable.isNotEmpty() && overallProgress != null) {
                 val animatedOverall by animateFloatAsState(overallProgress, label = "overall progress")
                 LinearProgressIndicator(
@@ -138,15 +152,22 @@ internal fun InProgressProjectCard(
                     modifier = Modifier.padding(top = Spacing.xs),
                 )
             }
+            if (tracking.hasSeveralParts && active != null) {
+                PartChips(tracking.parts, active, onSelectPart, modifier = Modifier.padding(top = Spacing.md))
+            }
+            val partKey = "${project.id}-${active?.part?.id}-${active?.copy}"
             CollapsibleSteps(
                 titleRes = R.string.previous_steps,
                 steps = previous,
-                stateKey = "${project.id}-previous",
+                stateKey = "$partKey-previous",
                 onCountStep = onCountStep,
             )
             if (steps.isNotEmpty()) {
                 CurrentStepPanel(
                     currentStep = current,
+                    doneText = stringResource(
+                        if (doneCount < countable.size) R.string.part_steps_done else R.string.all_steps_done,
+                    ),
                     onCountStep = onCountStep,
                     onPatternRowStep = onPatternRowStep,
                     modifier = Modifier.padding(top = Spacing.md),
@@ -155,7 +176,7 @@ internal fun InProgressProjectCard(
             CollapsibleSteps(
                 titleRes = R.string.next_steps,
                 steps = next,
-                stateKey = "${project.id}-next",
+                stateKey = "$partKey-next",
                 onCountStep = onCountStep,
             )
             Row(
@@ -177,11 +198,44 @@ internal fun InProgressProjectCard(
     }
 }
 
+/**
+ * One chip per part copy, like "Front", "Sleeve 1" and "Sleeve 2", each with how much of it is done; the
+ * selected one is [active], and tapping another makes it the one worked on.
+ */
+@Composable
+private fun PartChips(
+    parts: List<TrackedPart>,
+    active: TrackedPart,
+    onSelectPart: ((TrackedPart) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        parts.forEach { part ->
+            // A part with nothing to count is done, like its check mark says.
+            val percent = ((part.steps.weightedProgress() ?: 1f) * 100).toInt()
+            FilterChip(
+                selected = part.isPart(active.part.id, active.copy),
+                onClick = { onSelectPart?.invoke(part) },
+                label = { Text(stringResource(R.string.part_chip, partLabel(part), percent)) },
+                leadingIcon = if (part.isDone()) {
+                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun CurrentStepPanel(
-    currentStep: Step?,
-    onCountStep: ((Step, Int) -> Unit)?,
-    onPatternRowStep: ((Step, Int) -> Unit)?,
+    currentStep: TrackedStep?,
+    doneText: String,
+    onCountStep: ((TrackedStep, Int) -> Unit)?,
+    onPatternRowStep: ((TrackedStep, Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -199,7 +253,8 @@ private fun CurrentStepPanel(
         // Moving on to the next step swaps the panel's content with a short scale-and-fade; counting within a step does not.
         AnimatedContent(
             targetState = currentStep,
-            contentKey = { it?.id },
+            // Switching to another copy of the same step counts as moving on.
+            contentKey = { it?.let { step -> step.id to step.copy } },
             transitionSpec = {
                 (fadeIn(tween(300, delayMillis = 100)) + scaleIn(tween(300, delayMillis = 100), initialScale = 0.92f)) togetherWith
                     fadeOut(tween(100))
@@ -215,14 +270,15 @@ private fun CurrentStepPanel(
                         modifier = Modifier.scale(rememberPopInScale()),
                     )
                     Text(
-                        text = stringResource(R.string.all_steps_done),
+                        text = doneText,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(start = Spacing.sm),
                     )
                 }
                 return@Column
             }
-            val step = shown
+            val tracked = shown
+            val step = tracked.step
             // A known yarn color is shown as a yarn ball beside the heading, any other is written in the details.
             val shade = step.color?.let { yarnColorOrNull(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,7 +316,7 @@ private fun CurrentStepPanel(
             if (target != null) {
                 // A single check-off has nothing to show a bar for.
                 val animatedProgress by animateFloatAsState(
-                    targetValue = (step.progress / target.toFloat()).coerceIn(0f, 1f),
+                    targetValue = (tracked.progress / target.toFloat()).coerceIn(0f, 1f),
                     label = "step progress bar",
                 )
                 if (step.type != StepType.Special) LinearProgressIndicator(
@@ -271,7 +327,7 @@ private fun CurrentStepPanel(
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
-                StepCounter(step, onCountStep, modifier = Modifier.padding(top = Spacing.xs), buttonColors = panelButtonColors())
+                StepCounter(tracked, onCountStep, modifier = Modifier.padding(top = Spacing.xs), buttonColors = panelButtonColors())
             }
             val rows = step.patternRows
             val columns = step.patternColumns
@@ -285,17 +341,17 @@ private fun CurrentStepPanel(
                         storedStitches = step.patternStitches,
                         storedColors = step.patternColors,
                         storedCustomColors = step.patternCustomColors,
-                        completedRows = step.patternRow,
+                        completedRows = tracked.patternRow,
                         modifier = Modifier.padding(top = Spacing.sm),
                     )
                 }
             }
             if (step.type == StepType.Pattern && rows != null && target != null && onPatternRowStep != null) {
-                PatternRowCounter(step, rows, target, onPatternRowStep, panelButtonColors())
+                PatternRowCounter(tracked, rows, target, onPatternRowStep, panelButtonColors())
             }
             val interval = step.shapingInterval
             if (step.usesShapingRounds() && interval != null && target != null && onPatternRowStep != null) {
-                ShapingRoundCounter(step, interval, target, onPatternRowStep, panelButtonColors())
+                ShapingRoundCounter(tracked, interval, target, onPatternRowStep, panelButtonColors())
             }
         }
         }
@@ -342,10 +398,10 @@ internal fun diagonalSplitBrush(first: Color, second: Color): Brush = object : S
 /** Counts the rows knitted within the current repeat of a pattern; the last row completes the repeat. */
 @Composable
 private fun PatternRowCounter(
-    step: Step,
+    step: TrackedStep,
     rows: Int,
     repeats: Int,
-    onRowStep: (Step, Int) -> Unit,
+    onRowStep: (TrackedStep, Int) -> Unit,
     buttonColors: ButtonColors,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -366,7 +422,7 @@ private fun PatternRowCounter(
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onRowStep(step, -1)
             },
-            enabled = step.trackInCm || step.progress > 0 || step.patternRow > 0,
+            enabled = step.step.trackInCm || step.progress > 0 || step.patternRow > 0,
             colors = buttonColors,
         ) {
             CounterButtonLabel(stringResource(R.string.remove_count, "1"))
@@ -379,7 +435,7 @@ private fun PatternRowCounter(
                 )
                 onRowStep(step, 1)
             },
-            enabled = step.trackInCm || step.progress < repeats,
+            enabled = step.step.trackInCm || step.progress < repeats,
             colors = buttonColors,
             modifier = Modifier.padding(start = Spacing.sm),
         ) {
@@ -391,14 +447,14 @@ private fun PatternRowCounter(
 /** Counts the rounds between the increases or decreases of a shaping step; the last round of the interval makes one. */
 @Composable
 private fun ShapingRoundCounter(
-    step: Step,
+    step: TrackedStep,
     interval: Int,
     count: Int,
-    onRoundStep: (Step, Int) -> Unit,
+    onRoundStep: (TrackedStep, Int) -> Unit,
     buttonColors: ButtonColors,
 ) {
     val haptics = LocalHapticFeedback.current
-    val increases = step.type == StepType.Increases
+    val increases = step.step.type == StepType.Increases
     val due = step.progress < count && step.patternRow == interval - 1
     val text = stringResource(R.string.shaping_round_progress, step.patternRow + 1, interval) +
         if (due) " · " + stringResource(if (increases) R.string.shaping_increase_now else R.string.shaping_decrease_now) else ""
@@ -441,9 +497,9 @@ private fun ShapingRoundCounter(
 @Composable
 private fun CollapsibleSteps(
     @StringRes titleRes: Int,
-    steps: List<Step>,
+    steps: List<TrackedStep>,
     stateKey: String,
-    onCountStep: ((Step, Int) -> Unit)?,
+    onCountStep: ((TrackedStep, Int) -> Unit)?,
 ) {
     var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
     Row(
@@ -468,10 +524,10 @@ private fun CollapsibleSteps(
         exit = fadeOut() + shrinkVertically(),
     ) {
         Column {
-            steps.forEach { step ->
+            steps.forEach { tracked ->
                 StepRow(
-                    step = step,
-                    inProgress = true,
+                    step = tracked.step,
+                    counter = tracked,
                     onCountStep = onCountStep,
                     modifier = Modifier.padding(top = Spacing.sm),
                 )
@@ -480,16 +536,19 @@ private fun CollapsibleSteps(
     }
 }
 
-private fun Step.isDone(): Boolean = progressTarget()?.let { progress >= it } ?: false
+/** The part copy's name and number, like "Sleeve 2", or a stand-in for a part without a name. */
+@Composable
+internal fun partLabel(part: TrackedPart): String =
+    part.label.ifBlank { stringResource(R.string.part_unnamed) }
 
 /**
  * The step to work on next: the first counted step that is not finished, else the first pattern
  * step without a repeat count (it is reference material and never blocks progress), else null
  * when all is done.
  */
-private fun List<Step>.currentStep(): Step? =
-    firstOrNull { it.progressTarget() != null && !it.isDone() }
-        ?: firstOrNull { it.progressTarget() == null && it.type == StepType.Pattern }
+private fun List<TrackedStep>.currentStep(): TrackedStep? =
+    firstOrNull { it.step.progressTarget() != null && !it.isDone() }
+        ?: firstOrNull { it.step.progressTarget() == null && it.step.type == StepType.Pattern }
 
 @Composable
 private fun dayCount(project: Project): String? {

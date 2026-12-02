@@ -1,10 +1,12 @@
 package com.akreutz.knitting
 
+import com.akreutz.knitting.data.ActiveProject
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.activeProject
 import com.akreutz.knitting.web.CounterWebServer
 import com.akreutz.knitting.web.WebProtocol
@@ -23,29 +25,30 @@ import java.net.URL
 class WebTest {
     private val project = Project(id = 1, name = "Scarf \"One\"", description = null, status = ProjectStatus.InProgress)
 
-    private fun rows(id: Long, progress: Int, projectId: Long = 1) = Step(
-        id = id, projectId = projectId, name = "Rows $id", type = StepType.PlainRows, targetRows = 10, progress = progress,
+    private fun rows(id: Long, progress: Int, projectId: Long = 1) = TrackedStep(
+        Step(id = id, projectId = projectId, name = "Rows $id", type = StepType.PlainRows, targetRows = 10),
+        progress = progress,
     )
 
     @Test
     fun activeProjectListsOnlyItsCountedSteps() {
-        val uncounted = Step(id = 5, projectId = 1, name = "Cast on", type = StepType.CastOn)
+        val uncounted = TrackedStep(Step(id = 5, projectId = 1, name = "Cast on", type = StepType.CastOn))
         val steps = listOf(rows(1, 10), uncounted, rows(2, 3), rows(3, 0, projectId = 2))
-        val active = activeProject(listOf(project), steps)
+        val active = activeProject(tracking(listOf(project), steps))
         assertEquals(listOf(1L, 2L), active?.steps?.map { it.id })
         assertEquals(2L, active?.current?.id)
     }
 
     @Test
     fun noActiveProjectWithoutOneInProgress() {
-        assertNull(activeProject(listOf(project.copy(status = ProjectStatus.Created)), listOf(rows(1, 0))))
+        assertNull(activeProject(tracking(listOf(project.copy(status = ProjectStatus.Created)), listOf(rows(1, 0)))))
     }
 
     @Test
     fun encodesStateAsJsonWithEscapedNames() {
-        val json = WebProtocol.encode(activeProject(listOf(project), listOf(rows(1, 4))))
+        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(rows(1, 4)))))
         assertEquals(
-            """{"project":"Scarf \"One\"","description":null,"progress":0.4000,"steps":[{"id":1,"name":"Rows 1","type":"PlainRows","prog":4,"max":10,""" +
+            """{"project":"Scarf \"One\"","part":null,"description":null,"progress":0.4000,"steps":[{"id":1,"name":"Rows 1","type":"PlainRows","prog":4,"max":10,""" +
                 """"inc":1,"dec":1,"current":true,"done":false}]}""",
             json,
         )
@@ -55,16 +58,20 @@ class WebTest {
 
     @Test
     fun encodesGridColorAndDetails() {
-        val step = Step(
-            id = 7, projectId = 1, name = "Cables", type = StepType.Pattern,
-            patternRows = 2, patternColumns = 2, patternStitches = "0123", patternColors = "3254", patternCustomColors = "Navy\nSunrise",
-            patternRepeats = 2, color = "Forest green",
+        val step = TrackedStep(
+            Step(
+                id = 7, projectId = 1, name = "Cables", type = StepType.Pattern,
+                patternRows = 2, patternColumns = 2, patternStitches = "0123", patternColors = "3254", patternCustomColors = "Navy\nSunrise",
+                patternRepeats = 2, color = "Forest green",
+            ),
         )
-        val cast = Step(
-            id = 8, projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 20, method = "Long-tail",
-            needleSize = "4.0 mm", color = "Sunrise", rowPattern = RowPattern.Ribbing1x1,
+        val cast = TrackedStep(
+            Step(
+                id = 8, projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 20, method = "Long-tail",
+                needleSize = "4.0 mm", color = "Sunrise", rowPattern = RowPattern.Ribbing1x1,
+            ),
         )
-        val json = WebProtocol.encode(activeProject(listOf(project), listOf(step, cast)))
+        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(step, cast))))
         assertTrue(json.contains(""""row":0,"rows":2,"cols":2,"stitches":"0123","colors":"3254","customColors":["#2c3e57",null],"color":"Forest green","shade":"#3f5a3a""""))
         assertTrue(json.contains(""""color":"Sunrise","rowPattern":"Ribbing1x1","details":[{"k":"method","v":"Long-tail"},{"k":"needle","v":"4.0 mm"}]"""))
         assertFalse(json.substringAfter(""""id":8""").contains("shade"))
@@ -72,13 +79,21 @@ class WebTest {
 
     @Test
     fun encodesAllStitchesAndNoUnusedLayer() {
-        val step = Step(
-            id = 7, projectId = 1, name = "Cables", type = StepType.Pattern,
-            patternRows = 1, patternColumns = 13, patternStitches = "0123456789ABC", patternRepeats = 1,
+        val step = TrackedStep(
+            Step(
+                id = 7, projectId = 1, name = "Cables", type = StepType.Pattern,
+                patternRows = 1, patternColumns = 13, patternStitches = "0123456789ABC", patternRepeats = 1,
+            ),
         )
-        val json = WebProtocol.encode(activeProject(listOf(project), listOf(step)))
+        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(step))))
         assertTrue(json.contains(""""stitches":"0123456789ABC""""))
         assertFalse(json.contains("colors", ignoreCase = true))
+    }
+
+    @Test
+    fun encodesThePartCopy() {
+        val active = ActiveProject(project, listOf(rows(1, 4)), null, partLabel = "Sleeve 2", progress = 0.25f)
+        assertTrue(WebProtocol.encode(active).contains(""""part":"Sleeve 2","description":null,"progress":0.2500,"""))
     }
 
     @Test

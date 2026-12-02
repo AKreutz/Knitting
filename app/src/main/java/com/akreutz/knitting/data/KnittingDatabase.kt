@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Step::class], version = 25, exportSchema = true)
+@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class], version = 26, exportSchema = true)
 abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
@@ -82,6 +82,65 @@ abstract class KnittingDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Splits projects into parts: every project gets one part without a name that holds all its steps. The counters
+         * move from the steps to a table of their own, as a part knitted several times has them once per copy; the
+         * existing ones become those of the first copy. The steps table is rebuilt like in [MIGRATION_23_24].
+         */
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN activePartId INTEGER")
+                db.execSQL("ALTER TABLE projects ADD COLUMN activeCopy INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE parts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, projectId INTEGER NOT NULL, " +
+                        "name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, " +
+                        "FOREIGN KEY(projectId) REFERENCES projects(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX index_parts_projectId ON parts (projectId)")
+                db.execSQL("INSERT INTO parts (projectId, name, count, position) SELECT id, '', 1, 0 FROM projects")
+
+                // Kept aside while the steps table is rebuilt; a step never counted needs no row.
+                db.execSQL(
+                    "CREATE TEMP TABLE old_counters AS SELECT id AS stepId, progress, patternRow FROM steps " +
+                        "WHERE progress != 0 OR patternRow != 0",
+                )
+                val kept = "id, projectId, name, type, color, targetRows, stitchCount, method, needleSize, " +
+                    "shapingCount, pattern, shapingInterval, patternRows, patternColumns, patternRepeats, " +
+                    "patternStitches, patternColors, patternCustomColors, rowPattern, description, trackInCm, targetMm, " +
+                    "position"
+                db.execSQL(
+                    "CREATE TABLE steps_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "projectId INTEGER NOT NULL, partId INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, " +
+                        "color TEXT, targetRows INTEGER, stitchCount INTEGER, method TEXT, needleSize TEXT, " +
+                        "shapingCount INTEGER, pattern TEXT, shapingInterval INTEGER, patternRows INTEGER, " +
+                        "patternColumns INTEGER, patternRepeats INTEGER, patternStitches TEXT, patternColors TEXT, " +
+                        "patternCustomColors TEXT, rowPattern TEXT, description TEXT, " +
+                        "trackInCm INTEGER NOT NULL DEFAULT 0, targetMm INTEGER, position INTEGER NOT NULL DEFAULT 0, " +
+                        "FOREIGN KEY(projectId) REFERENCES projects(id) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                        "FOREIGN KEY(partId) REFERENCES parts(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "INSERT INTO steps_new ($kept, partId) SELECT $kept, " +
+                        "(SELECT parts.id FROM parts WHERE parts.projectId = steps.projectId) FROM steps",
+                )
+                db.execSQL("DROP TABLE steps")
+                db.execSQL("ALTER TABLE steps_new RENAME TO steps")
+                db.execSQL("CREATE INDEX index_steps_projectId ON steps (projectId)")
+                db.execSQL("CREATE INDEX index_steps_partId ON steps (partId)")
+
+                db.execSQL(
+                    "CREATE TABLE step_counters (stepId INTEGER NOT NULL, copy INTEGER NOT NULL, " +
+                        "progress INTEGER NOT NULL, patternRow INTEGER NOT NULL, PRIMARY KEY(stepId, copy), " +
+                        "FOREIGN KEY(stepId) REFERENCES steps(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "INSERT INTO step_counters (stepId, copy, progress, patternRow) " +
+                        "SELECT stepId, 0, progress, patternRow FROM old_counters",
+                )
+                db.execSQL("DROP TABLE old_counters")
+            }
+        }
+
         /** Opens the database; [DataContainer] holds the one the app uses. */
         internal fun build(context: Context): KnittingDatabase =
             Room.databaseBuilder(
@@ -93,6 +152,7 @@ abstract class KnittingDatabase : RoomDatabase() {
                 .fallbackToDestructiveMigrationFrom(true, *IntArray(18) { it + 1 })
                 .addMigrations(
                     MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+                    MIGRATION_25_26,
                 )
                 // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
                 .setJournalMode(JournalMode.TRUNCATE)

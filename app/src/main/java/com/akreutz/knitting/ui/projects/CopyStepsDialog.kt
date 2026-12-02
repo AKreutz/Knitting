@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
+import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
@@ -29,12 +30,12 @@ import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 
 /**
- * Lets the user pick steps of [projects] (each with its steps) to copy into the project form; [onConfirm] gets the
- * picked steps in the order they are listed.
+ * Lets the user pick steps of [projects] (each with its parts and their steps) to copy into the project form; [onConfirm]
+ * gets the picked steps in the order they are listed.
  */
 @Composable
 internal fun CopyStepsDialog(
-    projects: List<Pair<Project, List<Step>>>,
+    projects: List<CopySource>,
     onDismiss: () -> Unit,
     onConfirm: (List<Step>) -> Unit,
 ) {
@@ -44,18 +45,30 @@ internal fun CopyStepsDialog(
         title = stringResource(R.string.copy_steps_title),
         confirmLabel = stringResource(R.string.copy),
         confirmEnabled = pickedIds.isNotEmpty(),
-        onConfirm = { onConfirm(projects.flatMap { it.second }.filter { it.id in pickedIds }) },
+        onConfirm = {
+            onConfirm(projects.flatMap { source -> source.parts.flatMap { it.second } }.filter { it.id in pickedIds })
+        },
         onDismiss = onDismiss,
     ) {
-        projects.forEach { (project, steps) ->
+        projects.forEach { (project, parts) ->
             FormSection(project.name) {
-                steps.forEach { step ->
-                    val picked = step.id in pickedIds
-                    PickStepRow(
-                        step = step,
-                        picked = picked,
-                        onPickedChange = { pickedIds = if (it) pickedIds + step.id else pickedIds - step.id },
-                    )
+                parts.forEach { (part, steps) ->
+                    // A project in one piece lists its steps without a heading.
+                    if (parts.size > 1 || part.name.isNotBlank()) {
+                        Text(
+                            text = part.name.ifBlank { stringResource(R.string.part_unnamed) },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    steps.forEach { step ->
+                        val picked = step.id in pickedIds
+                        PickStepRow(
+                            step = step,
+                            picked = picked,
+                            onPickedChange = { pickedIds = if (it) pickedIds + step.id else pickedIds - step.id },
+                        )
+                    }
                 }
             }
         }
@@ -97,9 +110,14 @@ fun CopyStepsDialogPreview() {
     KnittingTheme {
         CopyStepsDialog(
             projects = listOf(
-                Project(1L, "Winter scarf", null) to listOf(
-                    Step(1L, 1L, "Edge", StepType.CastOn, stitchCount = 60),
-                    Step(2L, 1L, "Body", StepType.PlainRows, targetRows = 100),
+                CopySource(
+                    Project(1L, "Winter scarf", null),
+                    listOf(
+                        Part(1L, 1L) to listOf(
+                            Step(1L, 1L, 1L, "Edge", StepType.CastOn, stitchCount = 60),
+                            Step(2L, 1L, 1L, "Body", StepType.PlainRows, targetRows = 100),
+                        ),
+                    ),
                 ),
             ),
             onDismiss = {},

@@ -3,13 +3,13 @@ package com.akreutz.knitting.web
 import androidx.compose.ui.graphics.Color
 import com.akreutz.knitting.data.ActiveProject
 import com.akreutz.knitting.data.Step
+import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.completedFraction
 import com.akreutz.knitting.data.decrement
 import com.akreutz.knitting.data.increment
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
-import com.akreutz.knitting.data.weightedProgress
 import com.akreutz.knitting.ui.projects.yarnColorOrNull
 import java.util.Locale
 
@@ -19,7 +19,8 @@ data class WebStep(val stepId: Long, val delta: Int)
 /**
  * The JSON the browser page and the phone exchange.
  *
- * Phone to browser: `{"project": name, "description": text or null, "progress": 0..1 or null, "steps": [{"id", "name",
+ * Phone to browser: `{"project": name, "part": the part copy worked on, e.g. "Sock 2", or null, "description": text or
+ * null, "progress": 0..1 (of the whole project) or null, "steps": [{"id", "name",
  * "type", "prog", "max", "inc", "dec", "current", "done"}]}`, plus
  * `"color"`, `"shade"` (`#rrggbb`, only for a color name the app knows), `"rowPattern"` and `"details"` (`{"k": method, needle,
  * shaping or description, "v": the entered text}`)
@@ -36,11 +37,13 @@ object WebProtocol {
         if (active == null) return """{"project":null}"""
         val steps = active.steps.joinToString(",") { encode(it, it.id == active.current?.id) }
         val description = active.project.description?.let(::quote) ?: "null"
-        val progress = active.steps.weightedProgress()?.let { "%.4f".format(Locale.ROOT, it) } ?: "null"
-        return """{"project":${quote(active.project.name)},"description":$description,"progress":$progress,"steps":[$steps]}"""
+        val part = active.partLabel?.let(::quote) ?: "null"
+        val progress = active.progress?.let { "%.4f".format(Locale.ROOT, it) } ?: "null"
+        return """{"project":${quote(active.project.name)},"part":$part,"description":$description,"progress":$progress,"steps":[$steps]}"""
     }
 
-    private fun encode(step: Step, current: Boolean): String {
+    private fun encode(tracked: TrackedStep, current: Boolean): String {
+        val step = tracked.step
         val pattern = step.type == StepType.Pattern
         // A tap on a pattern moves a row and on a shaping step with an interval a round, never the count itself.
         val byRow = pattern || step.usesShapingRounds()
@@ -48,17 +51,17 @@ object WebProtocol {
             """"id":${step.id}""",
             """"name":${quote(step.name)}""",
             """"type":${quote(step.type.name)}""",
-            """"prog":${step.progress}""",
+            """"prog":${tracked.progress}""",
             """"max":${step.progressTarget() ?: 0}""",
-            """"inc":${if (byRow) 1 else step.increment()}""",
-            """"dec":${if (byRow) 1 else step.decrement()}""",
+            """"inc":${if (byRow) 1 else tracked.increment()}""",
+            """"dec":${if (byRow) 1 else tracked.decrement()}""",
             """"current":$current""",
-            """"done":${(step.completedFraction() ?: 0f) >= 1f}""",
+            """"done":${(tracked.completedFraction() ?: 0f) >= 1f}""",
         )
         if (pattern) {
             val rows = step.patternRows ?: 0
             val columns = step.patternColumns ?: 0
-            fields += """"row":${step.patternRow}"""
+            fields += """"row":${tracked.patternRow}"""
             fields += """"rows":$rows"""
             if (rows > 0 && columns > 0) {
                 fields += """"cols":$columns"""
@@ -75,7 +78,7 @@ object WebProtocol {
             }
         }
         if (step.usesShapingRounds()) {
-            fields += """"round":${step.patternRow}"""
+            fields += """"round":${tracked.patternRow}"""
             fields += """"every":${step.shapingInterval}"""
         }
         if (step.trackInCm) fields += """"cm":true"""

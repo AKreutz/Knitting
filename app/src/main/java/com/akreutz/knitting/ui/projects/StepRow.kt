@@ -51,6 +51,7 @@ import com.akreutz.knitting.data.decrement
 import com.akreutz.knitting.data.increment
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.ui.theme.Spacing
@@ -59,22 +60,22 @@ import java.text.NumberFormat
 /**
  * One step on a project card. Collapsed, it shows the type icon, name, type and size or target;
  * tapping it expands the step's details and its type-specific tracking, which is a counter once
- * the project is in progress.
+ * the project is in progress: then [counter] is the copy of the step being counted.
  */
 @Composable
 internal fun StepRow(
     step: Step,
-    inProgress: Boolean,
-    onCountStep: ((Step, Int) -> Unit)?,
+    counter: TrackedStep?,
+    onCountStep: ((TrackedStep, Int) -> Unit)?,
     modifier: Modifier = Modifier,
     /** Where this step sits in a tree of steps: a branch leads to it from a line along the left edge. */
     branch: StepBranch? = null,
 ) {
-    var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(step.id, counter?.copy) { mutableStateOf(false) }
     val rows = step.patternRows
     val columns = step.patternColumns
     val hasGrid = step.type == StepType.Pattern && rows != null && columns != null
-    val hasCounter = inProgress && step.progressTarget() != null
+    val hasCounter = counter != null && step.progressTarget() != null
     val shade = step.color?.let { yarnColorOrNull(it) }
     val details = step.targetDetails() + step.detailItems()
     val description = details.firstOrNull { it.labelRes == null }
@@ -138,7 +139,7 @@ internal fun StepRow(
                     DetailChips(labeledDetails)
                 }
                 if (hasCounter) {
-                    StepCounter(step, onCountStep)
+                    StepCounter(counter, onCountStep)
                 }
                 if (hasGrid) {
                     // Framed so the grid reads as its own area; it is painted in the step form.
@@ -280,21 +281,22 @@ internal fun <S> AnimatedContentTransitionScope<S>.countTransition(): ContentTra
 
 @Composable
 internal fun StepCounter(
-    step: Step,
-    onCountStep: ((Step, Int) -> Unit)?,
+    tracked: TrackedStep,
+    onCountStep: ((TrackedStep, Int) -> Unit)?,
     modifier: Modifier = Modifier,
     buttonColors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
 ) {
+    val step = tracked.step
     val target = step.progressTarget() ?: return
     val haptics = LocalHapticFeedback.current
     // A light tick for every count, a firmer confirmation when a count reaches its target.
     fun tap(delta: Int) {
-        val reachesTarget = delta > 0 && step.progress + step.increment() >= target
+        val reachesTarget = delta > 0 && tracked.progress + tracked.increment() >= target
         haptics.performHapticFeedback(if (reachesTarget) HapticFeedbackType.Confirm else HapticFeedbackType.SegmentTick)
-        onCountStep?.invoke(step, delta)
+        onCountStep?.invoke(tracked, delta)
     }
     if (step.type == StepType.Special) {
-        val done = step.progress >= target
+        val done = tracked.progress >= target
         Row(
             modifier = modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -319,8 +321,8 @@ internal fun StepCounter(
         return
     }
     if (step.unitRes() == null) return
-    val increment = step.increment()
-    val decrement = step.decrement()
+    val increment = tracked.increment()
+    val decrement = tracked.decrement()
     // Centimeter steps count in millimeters but their buttons are labeled in centimeters.
     fun label(amount: Int) = if (step.trackInCm) formatCm(amount) else amount.toString()
     Row(
@@ -330,7 +332,7 @@ internal fun StepCounter(
         AnimatedContent(
             targetState = stringResource(
                 R.string.step_progress,
-                if (step.trackInCm) formatCm(step.progress) else step.progress.toString(),
+                if (step.trackInCm) formatCm(tracked.progress) else tracked.progress.toString(),
                 step.amountText(target),
             ),
             transitionSpec = { countTransition() },
@@ -342,14 +344,14 @@ internal fun StepCounter(
         if (onCountStep != null) {
             FilledTonalButton(
                 onClick = { tap(-1) },
-                enabled = step.progress > 0,
+                enabled = tracked.progress > 0,
                 colors = buttonColors,
             ) {
                 CounterButtonLabel(stringResource(R.string.remove_count, label(decrement)))
             }
             FilledTonalButton(
                 onClick = { tap(1) },
-                enabled = step.progress < target,
+                enabled = tracked.progress < target,
                 colors = buttonColors,
                 modifier = Modifier.padding(start = Spacing.sm),
             ) {

@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.ProjectStatus
+import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.ui.theme.Spacing
 
 @Composable
@@ -28,7 +29,7 @@ fun InProgressProjectsScreen(
     viewModel: ProjectsViewModel = viewModel(),
 ) {
     val projects by viewModel.projects.collectAsState()
-    val stepsByProject by viewModel.stepsByProject.collectAsState()
+    val trackingByProject by viewModel.trackingByProject.collectAsState()
     val inProgress = projects.filter { it.status == ProjectStatus.InProgress }
     var projectToResetId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToReset = inProgress.firstOrNull { it.id == projectToResetId }
@@ -73,11 +74,11 @@ fun InProgressProjectsScreen(
             ) {
                 items(inProgress, key = { it.id }) { project ->
                     InProgressProjectCard(
-                        project = project,
-                        steps = stepsByProject[project.id].orEmpty(),
+                        tracking = trackingByProject[project.id] ?: ProjectTracking(project, emptyList()),
                         modifier = Modifier.animateItem(),
                         onCountStep = viewModel::stepCount,
                         onPatternRowStep = viewModel::stepPatternRow,
+                        onSelectPart = { viewModel.selectPart(project, it) },
                         onResetClick = { projectToResetId = project.id },
                         onFinishClick = { projectToFinishId = project.id },
                     )

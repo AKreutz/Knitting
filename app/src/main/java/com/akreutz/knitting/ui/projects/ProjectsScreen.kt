@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material3.AssistChipDefaults
@@ -66,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.FormStep
+import com.akreutz.knitting.data.NewPart
+import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
@@ -85,29 +88,49 @@ fun ProjectsScreen(
     val resources = LocalResources.current
     val projects by viewModel.projects.collectAsState()
     val stepsByProject by viewModel.stepsByProject.collectAsState()
+    val partsByProject by viewModel.partsByProject.collectAsState()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var projectToStartId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToStart = projects.firstOrNull { it.id == projectToStartId }
     var projectToDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToDelete = projects.firstOrNull { it.id == projectToDeleteId }
     var projectToEditId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var projectToCombineId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val projectToCombine = projects.firstOrNull { it.id == projectToCombineId }
     val projectToEdit = projects.firstOrNull { it.id == projectToEditId }
-    // The projects whose steps the project form can copy.
+    // The projects whose steps the project form can copy, each with its parts that have steps.
     val projectsWithSteps = projects.mapNotNull { project ->
-        stepsByProject[project.id]?.takeIf { it.isNotEmpty() }?.let { project to it }
+        val steps = stepsByProject[project.id].orEmpty().groupBy { it.partId }
+        val parts = partsByProject[project.id].orEmpty().mapNotNull { part -> steps[part.id]?.let { part to it } }
+        parts.takeIf { it.isNotEmpty() }?.let { CopySource(project, it) }
     }
 
     ProjectsContent(
         projects = projects,
         stepsByProject = stepsByProject,
+        partsByProject = partsByProject,
         onAddClick = { showAddDialog = true },
         onProjectStartClick = { projectToStartId = it.id },
         onProjectEditClick = { projectToEditId = it.id },
         onProjectDuplicateClick = {
             viewModel.duplicateProject(it, resources.getString(R.string.project_copy_name, it.name))
         },
+        onProjectCombineClick = { projectToCombineId = it.id },
         modifier = modifier,
     )
+
+    if (projectToCombine != null) {
+        CombineProjectsDialog(
+            project = projectToCombine,
+            others = projects.filter { it.id != projectToCombine.id }
+                .map { it to stepsByProject[it.id].orEmpty().size },
+            onDismiss = { projectToCombineId = null },
+            onConfirm = { name, others ->
+                viewModel.combineProjects(projectToCombine, others, name)
+                projectToCombineId = null
+            },
+        )
+    }
 
     if (projectToDelete != null) {
         DeleteProjectDialog(
@@ -136,8 +159,9 @@ fun ProjectsScreen(
         AddProjectDialog(
             initialName = projectToEdit.name,
             initialDescription = projectToEdit.description.orEmpty(),
+            existingParts = partsByProject[projectToEdit.id].orEmpty(),
             existingSteps = stepsByProject[projectToEdit.id].orEmpty(),
-            otherProjects = projectsWithSteps.filter { it.first.id != projectToEdit.id },
+            otherProjects = projectsWithSteps.filter { it.project.id != projectToEdit.id },
             titleRes = R.string.edit_project_title,
             confirmRes = R.string.save,
             onDismiss = { projectToEditId = null },
@@ -145,8 +169,8 @@ fun ProjectsScreen(
                 projectToDeleteId = projectToEdit.id
                 projectToEditId = null
             },
-            onConfirm = { name, description, steps, removedSteps ->
-                viewModel.editProject(projectToEdit, name, description, steps, removedSteps)
+            onConfirm = { name, description, parts, removedParts, removedSteps ->
+                viewModel.editProject(projectToEdit, name, description, parts, removedParts, removedSteps)
                 projectToEditId = null
             },
         )
@@ -156,8 +180,11 @@ fun ProjectsScreen(
         AddProjectDialog(
             otherProjects = projectsWithSteps,
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, description, steps, _ ->
-                viewModel.addProject(name, description, steps.map { (it as FormStep.Added).step })
+            onConfirm = { name, description, parts, _, _ ->
+                val newParts = parts.map { part ->
+                    NewPart(part.name, part.count, part.steps.map { (it as FormStep.Added).step })
+                }
+                viewModel.addProject(name, description, newParts)
                 showAddDialog = false
             },
         )
@@ -168,11 +195,13 @@ fun ProjectsScreen(
 private fun ProjectsContent(
     projects: List<Project>,
     stepsByProject: Map<Long, List<Step>>,
+    partsByProject: Map<Long, List<Part>>,
     onAddClick: () -> Unit,
     onProjectStartClick: (Project) -> Unit,
     onProjectEditClick: (Project) -> Unit,
     onProjectDuplicateClick: (Project) -> Unit,
     modifier: Modifier = Modifier,
+    onProjectCombineClick: (Project) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     // The FAB shrinks to an icon once the list scrolls away from the top.
@@ -201,10 +230,13 @@ private fun ProjectsContent(
                     ProjectCard(
                         project = project,
                         steps = stepsByProject[project.id].orEmpty(),
+                        parts = partsByProject[project.id].orEmpty(),
                         modifier = Modifier.animateItem(),
                         onStartClick = { onProjectStartClick(project) },
                         onEditClick = { onProjectEditClick(project) },
                         onDuplicateClick = { onProjectDuplicateClick(project) },
+                        // Combining needs another project to combine with.
+                        onCombineClick = if (projects.size > 1) ({ onProjectCombineClick(project) }) else null,
                     )
                 }
             }
@@ -238,9 +270,11 @@ internal fun ProjectCard(
     project: Project,
     modifier: Modifier = Modifier,
     steps: List<Step> = emptyList(),
+    parts: List<Part> = emptyList(),
     onStartClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDuplicateClick: (() -> Unit)? = null,
+    onCombineClick: (() -> Unit)? = null,
 ) {
     Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         // The strip's color mirrors the status chip so a card's progress reads at a glance. It is
@@ -261,7 +295,7 @@ internal fun ProjectCard(
                     modifier = Modifier.weight(1f),
                 )
                 val canEdit = onEditClick != null
-                if (canEdit || onDuplicateClick != null) {
+                if (canEdit || onDuplicateClick != null || onCombineClick != null) {
                     var menuExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
@@ -289,6 +323,16 @@ internal fun ProjectCard(
                                     onClick = {
                                         menuExpanded = false
                                         onDuplicateClick()
+                                    },
+                                )
+                            }
+                            if (onCombineClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.combine_projects)) },
+                                    leadingIcon = { Icon(Icons.Filled.MergeType, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onCombineClick()
                                     },
                                 )
                             }
@@ -333,14 +377,29 @@ internal fun ProjectCard(
                 AnimatedVisibility(visible = expanded) {
                     // Hung off a trunk line that starts at the summary line's left edge, like a file tree.
                     Column {
-                        steps.forEachIndexed { index, step ->
-                            StepRow(
-                                step = step,
-                                // Counting happens on the in-progress screen, not here.
-                                inProgress = false,
-                                onCountStep = null,
-                                branch = stepBranchAt(index, steps.size),
-                            )
+                        val stepsByPart = steps.groupBy { it.partId }
+                        // A project in one piece lists its steps without a heading.
+                        val showParts = parts.size > 1 || parts.any { it.name.isNotBlank() || it.count > 1 }
+                        parts.forEach { part ->
+                            val partSteps = stepsByPart[part.id].orEmpty()
+                            if (showParts) {
+                                val partName = part.name.ifBlank { stringResource(R.string.part_unnamed) }
+                                Text(
+                                    text = if (part.count > 1) stringResource(R.string.part_heading, partName, part.count) else partName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = Spacing.sm),
+                                )
+                            }
+                            partSteps.forEachIndexed { index, step ->
+                                StepRow(
+                                    step = step,
+                                    // Counting happens on the in-progress screen, not here.
+                                    counter = null,
+                                    onCountStep = null,
+                                    branch = stepBranchAt(index, partSteps.size),
+                                )
+                            }
                         }
                     }
                 }
@@ -478,7 +537,8 @@ private fun ProjectsContentPreview() {
                 Project(1L, "Winter scarf", "Merino wool, garter stitch"),
                 Project(2L, "Baby hat", null),
             ),
-            stepsByProject = mapOf(1L to listOf(Step(1L, 1L, "Edge", StepType.CastOn, stitchCount = 60, method = "Long-tail", needleSize = "4.0 mm"))),
+            stepsByProject = mapOf(1L to listOf(Step(1L, 1L, 1L, "Edge", StepType.CastOn, stitchCount = 60, method = "Long-tail", needleSize = "4.0 mm"))),
+            partsByProject = mapOf(1L to listOf(Part(1L, 1L))),
             onAddClick = {},
             onProjectStartClick = {},
             onProjectEditClick = {},

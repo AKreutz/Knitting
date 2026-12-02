@@ -49,6 +49,7 @@ class MigrationTest {
             "ALTER TABLE steps_new RENAME TO steps",
             "CREATE INDEX index_steps_projectId ON steps (projectId)",
         ),
+        listOf("ALTER TABLE steps ADD COLUMN patternCustomColors TEXT"),
     )
 
     private fun createDatabase(version: Int) {
@@ -97,21 +98,29 @@ class MigrationTest {
         createDatabase(version)
         val db = KnittingDatabase.build(context)
         try {
-            val project = db.projectDao().observeAll().first().single()
+            val dao = db.projectDao()
+            val project = dao.observeAll().first().single()
             assertEquals("Scarf", project.name)
             assertEquals(ProjectStatus.InProgress, project.status)
             assertEquals(1000L, project.startedAt)
-            val (cable, body, colorwork, untyped) = db.projectDao().getSteps(7)
+            assertNull(project.activePartId)
+            // The whole project became one part without a name, knitted once, and the counters those of its only copy.
+            val part = dao.getParts(7).single()
+            assertEquals(Triple("", 1, 0), Triple(part.name, part.count, part.position))
+            suspend fun counters(id: Long) = dao.getCounter(id, 0)?.let { it.progress to it.patternRow } ?: (0 to 0)
+            val steps = dao.getSteps(7)
+            assertEquals(listOf(part.id), steps.map { it.partId }.distinct())
+            val (cable, body, colorwork, untyped) = steps
             assertEquals(StepType.Pattern, cable.type)
             assertEquals("0123" to null, cable.patternStitches to cable.patternColors)
-            assertEquals(4 to 1, cable.progress to cable.patternRow)
+            assertEquals(4 to 1, counters(cable.id))
             assertEquals(Triple(2, 2, 5), Triple(cable.patternRows, cable.patternColumns, cable.patternRepeats))
             for (motif in listOf(colorwork, untyped)) {
                 assertEquals(null to "3210", motif.patternStitches to motif.patternColors)
                 assertEquals("Red", motif.color)
-                assertEquals(2 to 1, motif.progress to motif.patternRow)
+                assertEquals(2 to 1, counters(motif.id))
             }
-            assertEquals(9, body.progress)
+            assertEquals(9 to 0, counters(body.id))
             assertFalse(body.trackInCm)
             assertNull(body.shapingInterval)
             assertEquals(listOf(3, 5, 8, 9), listOf(cable, body, colorwork, untyped).map { it.position })
@@ -137,4 +146,7 @@ class MigrationTest {
 
     @Test
     fun keepsDataFrom24() = checkUpgradeFrom(24)
+
+    @Test
+    fun keepsDataFrom25() = checkUpgradeFrom(25)
 }
