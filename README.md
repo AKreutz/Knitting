@@ -35,8 +35,9 @@ Every project moves through three states:
 
 1. On the **Projects** tab, tap **New project**.
 2. Give it a name and, if you like, a description.
-3. Add steps with **Add step** (see below). You can also add them later by editing the project.
-4. Tap **Add**.
+3. Add steps with **Add step** (see below), or reuse steps of another project with **Copy steps from another project**: tick the steps you want and tap **Copy**. They are added at the end, with their pattern grids and without progress. You can also add steps later by editing the project.
+4. If the project is knitted in pieces, tap **Divide into parts** (see [Parts](#parts)).
+5. Tap **Add**.
 
 The new project appears as a card in the *Created* state. Open the menu (the three-dot icon) on a card and choose **Edit project** to change its name, description and steps, or to delete the project.
 
@@ -70,6 +71,18 @@ Type a yarn color such as *Forest green* or *Terracotta* and the app shows a sma
 
 Tap the arrow on a card's step summary to see its steps. Tap a step to see its details.
 
+### Parts
+
+Some projects are knitted in pieces: a pair of socks, or the front, back and sleeves of a sweater. Tap **Divide into parts** in the project form to give each piece its own steps.
+
+- **Add part** adds another part. Every part needs a name, and its steps are added, copied and reordered like those of a project.
+- A part knitted more than once, like a sock or a sleeve, is defined once. Set how many times it is knitted with the − and + buttons next to its name, up to 9. Each copy counts on its own, so the second sock starts from zero.
+- The arrows move a part up or down, and the × next to its name removes it with its steps.
+
+Project cards list the steps under the name of their part, like "Sleeve ×2".
+
+To bring projects together, open the menu on a card and choose **Combine with other projects**. Tick the projects to add and, if you like, rename the combined project. Each picked project becomes a part of this one, named after itself, with its steps and their progress, and the picked projects are removed. The combined project is in progress if any of them was, finished if all of them were, and otherwise created.
+
 ### Pattern grids
 
 A pattern step has a grid of up to 50 × 50 cells that you chart in the step form, when adding the step or later by editing it, whatever state the project is in. Enter the rows and columns, scroll down to **Pattern grid** and tap **Edit**, then pick a tool from the toolbar under the grid:
@@ -101,7 +114,8 @@ Tap **Done** to stop painting. The grid is stored when you save the step and the
 3. The **current step** gets the colored panel in the middle of the card. Use its buttons to count: stitches, increases, decreases and rows go up and down in steps that suit the step, and a special step is checked off with **Done**.
 4. For a **pattern** step the panel shows the grid. Count the rows of the current repeat with the row counter under it. Rows you have knitted are darkened, and the last row completes the repeat and starts the next one.
 5. When a step is complete, the next one takes its place. Earlier steps are collected under **Previous steps**, upcoming ones under **Next steps**. Expand either to review or correct them.
-6. When every step is done, **Finish** lights up. Tap it and confirm to mark the project finished. Today is saved as its completion date.
+6. A project with [parts](#parts) shows a chip under the progress bar for every part and copy, like *Sleeve 1 · 40 %* and *Sleeve 2 · 0 %*, with a check mark once it is done. Tap a chip to work on that piece; the steps below are its own. When the piece you are on is done, the card moves on to the next unfinished one.
+7. When every step is done, **Finish** lights up. Tap it and confirm to mark the project finished. Today is saved as its completion date.
 
 **Reset** takes a project back to *Created* and clears its step progress. You can then plan or restart it.
 
@@ -122,7 +136,7 @@ The remote starts again whenever you open the app while the switch is on. It doe
 
 ### Counting from the watch
 
-The watch works on the **current step**: the first unfinished step with a counter in the most recent project that is in progress. Counting on the phone and on the watch can be mixed freely, and either one updates the other.
+The watch works on the **current step**: the first unfinished step with a counter in the most recent project that is in progress. In a project with parts it is a step of the part copy picked on the card. Counting on the phone and on the watch can be mixed freely, and either one updates the other.
 
 | Button | Action |
 | --- | --- |
@@ -156,7 +170,7 @@ The counters of the project you are knitting can also be read and changed from a
 1. Tap the remote-control icon in the top bar and switch on **Control counters from a Garmin watch or a browser**. It is the same switch as for the watch.
 2. Open the address shown there (like `http://192.168.1.20:8765`) in a browser on the same Wi-Fi and enter the PIN shown below it.
 
-The page looks like the *In progress* tab: it lists every counted step of the most recent in-progress project, with + and − buttons that work like the ones in the app. The current step shows its yarn color, its details (such as needle size) and, for a pattern, the chart with the finished rows marked. Changes made in the app show up in the browser within a couple of seconds, and the other way around. **New PIN** locks out every browser that knew the old one.
+The page looks like the *In progress* tab: it lists every counted step of the most recent in-progress project (for a project with parts, those of the part copy picked on the card, whose name is shown above them), with + and − buttons that work like the ones in the app. The current step shows its yarn color, its details (such as needle size) and, for a pattern, the chart with the finished rows marked. Changes made in the app show up in the browser within a couple of seconds, and the other way around. **New PIN** locks out every browser that knew the old one.
 
 The server only runs while the switch is on, shows a notification while it does, and is reachable on the local network only. Anyone on that network who knows the PIN can change your counters, and the traffic is not encrypted, so use it at home and not on public Wi-Fi.
 
@@ -175,7 +189,7 @@ The server only runs while the switch is on, shows a notification while it does,
 ```
 app/src/main/java/com/akreutz/knitting/
 ├── MainActivity.kt        Entry point
-├── data/                  Room database, entities (Project, Step), DAO, enums,
+├── data/                  Room database, entities (Project, Part, Step, StepProgress), DAO, enums,
 │                          CounterRepository (the counting rules shared by the screens and the watch)
 ├── watch/                 Garmin remote: message protocol, controller, Connect IQ link, foreground service
 └── ui/
@@ -222,7 +236,7 @@ The counting rules, such as clamping, pattern row rollover and how far a tap mov
 
 ### Data
 
-Projects and steps are stored in a local Room database. Schema changes need a real migration: bump the `version` in `KnittingDatabase`, add a `Migration` for the new version and register it with `addMigrations`. Only databases from before version 19 are still wiped on upgrade.
+Projects, their parts and steps are stored in a local Room database. Step counters live in their own table, `step_counters`, with one row for each copy of a step, so every copy of a part keeps its own progress. Schema changes need a real migration: bump the `version` in `KnittingDatabase`, add a `Migration` for the new version and register it with `addMigrations`. Only databases from before version 19 are still wiped on upgrade.
 
 Android Auto Backup saves only `knitting.db` (see `res/xml/backup_rules.xml` and `data_extraction_rules.xml`), so the database uses the `TRUNCATE` journal mode to keep all data in that one file. A restored backup can be older than the installed app, which the migrations handle. Keep both rules files in sync with the database name. To test, run `adb shell bmgr backupnow com.akreutz.knitting` and `adb shell bmgr restore` on an emulator.
 
