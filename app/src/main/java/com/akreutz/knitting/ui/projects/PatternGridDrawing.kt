@@ -1,0 +1,225 @@
+package com.akreutz.knitting.ui.projects
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.akreutz.knitting.data.PaintedGrid
+
+/** Laid over the completed rows so they read as done while keeping their colors and symbols. */
+private val CompletedRowCover = Color.Black.copy(alpha = 0.5f)
+
+/** Space reserved left of and below the viewport for the row and column numbers. */
+internal val MinAxisGutter = 12.dp
+internal val AxisLabelHeight = 16.dp
+internal val AxisPadding = 4.dp
+internal val AxisLabelOverhang = 12.dp
+
+/** The colors a grid is drawn with, taken from the theme. */
+internal class GridColors(
+    /** Cells without a color. */
+    val empty: Color,
+    /** Symbols on cells without a color. */
+    val stitch: Color,
+    /** The thin lines between cells. */
+    val line: Color,
+    /** The heavier lines every 5th and 10th cell. */
+    val marker: Color,
+)
+
+internal fun PaintedGrid.stitchAt(row: Int, column: Int) = stitches[row * columns + column].digitToInt(PaintedGrid.CELL_RADIX)
+
+internal fun PaintedGrid.colorAt(row: Int, column: Int) = colors[row * columns + column].digitToInt(PaintedGrid.CELL_RADIX)
+
+/**
+ * Draws [grid] where [placement] puts it: the cells with their colors and symbols, the lines between them, and a cover
+ * over the bottom [completedRows] rows. [palette] holds the color of each color index. Only the cells inside the
+ * viewport are drawn, which matters for large grids.
+ */
+internal fun DrawScope.drawPatternGrid(
+    grid: PaintedGrid,
+    palette: List<Color?>,
+    placement: GridPlacement,
+    completedRows: Int,
+    colors: GridColors,
+) {
+    val visibleColumns = placement.visibleColumns(size.width)
+    val visibleRows = placement.visibleRows(size.height)
+    fun background(row: Int, column: Int) = palette.getOrNull(grid.colorAt(row, column))
+    drawCells(grid, placement, visibleRows, visibleColumns, colors, ::background)
+    drawLines(placement, visibleRows, visibleColumns, colors)
+    drawCrosses(grid, placement, visibleRows, visibleColumns, colors.stitch, ::background)
+    // Covers the lines between the cells too, so crosses dim evenly across them.
+    if (completedRows > 0) {
+        val top = placement.cellTop((placement.rows - completedRows).coerceAtLeast(0))
+        drawRect(
+            CompletedRowCover,
+            Offset(placement.offset.x, top),
+            Size(placement.width, placement.offset.y + placement.height - top),
+        )
+    }
+}
+
+/** Fills each cell with its color and draws its symbol, except crosses, which [drawCrosses] draws. */
+private fun DrawScope.drawCells(
+    grid: PaintedGrid,
+    placement: GridPlacement,
+    visibleRows: IntRange,
+    visibleColumns: IntRange,
+    colors: GridColors,
+    background: (row: Int, column: Int) -> Color?,
+) {
+    val cellPx = placement.cellPx
+    val cell = Size(cellPx, cellPx)
+    for (row in visibleRows) {
+        for (column in visibleColumns) {
+            val topLeft = Offset(placement.cellLeft(column), placement.cellTop(row))
+            val color = background(row, column)
+            drawRect(color ?: colors.empty, topLeft, cell)
+            val stitch = grid.stitchAt(row, column)
+            if (!isCross(stitch)) drawStitch(stitch, topLeft, cellPx, symbolColor(color, colors.stitch))
+        }
+    }
+}
+
+/**
+ * Lines on every 5th and 10th boundary are heavier so cells are easy to count. Boundaries are counted from the bottom
+ * right, like the axis numbers. Each line fills the gap left for it between the cells, and they're drawn lightest first
+ * so a heavy line is never covered by a thin one.
+ */
+private fun DrawScope.drawLines(
+    placement: GridPlacement,
+    visibleRows: IntRange,
+    visibleColumns: IntRange,
+    colors: GridColors,
+) {
+    val offset = placement.offset
+    val cellPx = placement.cellPx
+    val columnAxis = placement.columnAxis
+    val rowAxis = placement.rowAxis
+    for (weight in LineWeight.entries) {
+        val lineColor = if (weight == LineWeight.Thin) colors.line else colors.marker
+        for (column in visibleColumns.first..visibleColumns.last + 1) {
+            if (LineWeight.of(column, placement.columns) != weight) continue
+            val x = offset.x + columnAxis.lineStart(column, cellPx)
+            drawRect(lineColor, Offset(x, offset.y), Size(columnAxis.lineWidths[column], placement.height))
+        }
+        for (row in visibleRows.first..visibleRows.last + 1) {
+            if (LineWeight.of(row, placement.rows) != weight) continue
+            val y = offset.y + rowAxis.lineStart(row, cellPx)
+            drawRect(lineColor, Offset(offset.x, y), Size(placement.width, rowAxis.lineWidths[row]))
+        }
+    }
+}
+
+/**
+ * A run of neighboring cells with the same cross shares one diagonal, from a corner of the first cell to the opposite
+ * corner of the last. It's drawn over the dividers so it stays unbroken across them, and cell by cell as their colors
+ * may differ.
+ */
+private fun DrawScope.drawCrosses(
+    grid: PaintedGrid,
+    placement: GridPlacement,
+    visibleRows: IntRange,
+    visibleColumns: IntRange,
+    stitchColor: Color,
+    background: (row: Int, column: Int) -> Color?,
+) {
+    val cellPx = placement.cellPx
+    val columns = placement.columns
+    for (row in visibleRows) {
+        val top = placement.cellTop(row)
+        var start = 0
+        while (start < columns) {
+            val stitch = grid.stitchAt(row, start)
+            if (!isCross(stitch)) {
+                start++
+                continue
+            }
+            var end = start
+            while (end + 1 < columns && grid.stitchAt(row, end + 1) == stitch) end++
+            val right = placement.cellLeft(end) + cellPx
+            for (column in maxOf(start, visibleColumns.first)..minOf(end, visibleColumns.last)) {
+                drawCross(
+                    stitch = stitch,
+                    left = placement.cellLeft(start),
+                    top = top,
+                    right = right,
+                    bottom = top + cellPx,
+                    color = symbolColor(background(row, column), stitchColor),
+                    cellPx = cellPx,
+                    clipLeft = placement.cellLeft(column),
+                    clipRight = if (column == end) right else placement.cellLeft(column + 1),
+                )
+            }
+            start = end + 1
+        }
+    }
+}
+
+/** The row numbers left of the grid, counted from the bottom up and aligned with the rows next to them. */
+@Composable
+internal fun RowNumbers(
+    width: Dp,
+    height: Dp,
+    placement: () -> GridPlacement,
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+) {
+    Canvas(modifier = Modifier.size(width, height).clipToBounds()) {
+        val grid = placement()
+        val sample = textMeasurer.measure("00", style).size
+        val step = labelStep(grid.cellPx, sample.height * 1.3f)
+        for (row in grid.visibleRows(size.height)) {
+            val number = grid.rows - row
+            if (number % step != 0) continue
+            val text = textMeasurer.measure("$number", style)
+            drawText(
+                text,
+                topLeft = Offset(
+                    size.width - text.size.width - AxisPadding.toPx(),
+                    grid.cellTop(row) + grid.cellPx / 2f - text.size.height / 2f,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * The column numbers under the grid, counted from right to left and aligned with the columns above them. The canvas
+ * reaches [AxisLabelOverhang] past the viewport of [viewWidthPx] on both sides so a number centered on an edge column
+ * isn't cut off; only columns centered inside the viewport get one.
+ */
+@Composable
+internal fun ColumnNumbers(
+    viewWidth: Dp,
+    viewWidthPx: Float,
+    placement: () -> GridPlacement,
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+) {
+    Canvas(modifier = Modifier.size(viewWidth + AxisLabelOverhang * 2, AxisLabelHeight).clipToBounds()) {
+        val grid = placement()
+        val overhang = AxisLabelOverhang.toPx()
+        val sample = textMeasurer.measure("00", style).size
+        val step = labelStep(grid.cellPx, sample.width * 1.3f)
+        for (column in grid.visibleColumns(viewWidthPx)) {
+            val number = grid.columns - column
+            if (number % step != 0) continue
+            val center = grid.cellLeft(column) + grid.cellPx / 2f
+            if (center < 0f || center > viewWidthPx) continue
+            val text = textMeasurer.measure("$number", style)
+            drawText(text, topLeft = Offset(overhang + center - text.size.width / 2f, AxisPadding.toPx()))
+        }
+    }
+}
