@@ -270,6 +270,23 @@ class RepositoryTest {
     }
 
     @Test
+    fun stepsCopiedFromAnotherProjectStartOverAndKeepTheGrid() = runBlocking {
+        val sourceId = project()
+        val sourceStepId = dao.insertStep(pattern(sourceId, progress = 2, patternRow = 1))
+        val targetId = project(ProjectStatus.Created)
+        dao.insertStep(rows(targetId))
+        val target = dao.getSteps(targetId).single()
+        val copied = dao.getStep(sourceStepId)!!.toNewStep()
+        projects.edit(targetId, "Hat", "", listOf(FormStep.Existing(target), FormStep.Added(copied)))
+        val step = dao.getSteps(targetId).last()
+        assertEquals(1 to "Cable", step.position to step.name)
+        assertEquals(0 to 0, step.progress to step.patternRow)
+        assertEquals("0123" to "3001", step.patternStitches to step.patternColors)
+        val source = dao.getStep(sourceStepId)!!
+        assertEquals(Triple(sourceId, 2, 1), Triple(source.projectId, source.progress, source.patternRow))
+    }
+
+    @Test
     fun statusChangesStampAndClearTheDates() = runBlocking {
         val projectId = project()
         val id = dao.insertStep(rows(projectId, progress = 5))

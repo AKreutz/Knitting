@@ -69,6 +69,9 @@
         <item quantity="other">%1$d steps</item>
     </plurals>
     <string name="add_step">Add step</string>
+    <string name="copy_steps">Copy steps from another project</string>
+    <string name="copy_steps_title">Copy steps</string>
+    <string name="copy">Copy</string>
     <string name="project_steps">Steps</string>
     <string name="remove_step">Remove step</string>
     <string name="move_step_up">Move step up</string>

@@ -92,6 +92,10 @@ fun ProjectsScreen(
     val projectToDelete = projects.firstOrNull { it.id == projectToDeleteId }
     var projectToEditId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToEdit = projects.firstOrNull { it.id == projectToEditId }
+    // The projects whose steps the project form can copy.
+    val projectsWithSteps = projects.mapNotNull { project ->
+        stepsByProject[project.id]?.takeIf { it.isNotEmpty() }?.let { project to it }
+    }
 
     ProjectsContent(
         projects = projects,
@@ -133,6 +137,7 @@ fun ProjectsScreen(
             initialName = projectToEdit.name,
             initialDescription = projectToEdit.description.orEmpty(),
             existingSteps = stepsByProject[projectToEdit.id].orEmpty(),
+            otherProjects = projectsWithSteps.filter { it.first.id != projectToEdit.id },
             titleRes = R.string.edit_project_title,
             confirmRes = R.string.save,
             onDismiss = { projectToEditId = null },
@@ -149,6 +154,7 @@ fun ProjectsScreen(
 
     if (showAddDialog) {
         AddProjectDialog(
+            otherProjects = projectsWithSteps,
             onDismiss = { showAddDialog = false },
             onConfirm = { name, description, steps, _ ->
                 viewModel.addProject(name, description, steps.map { (it as FormStep.Added).step })

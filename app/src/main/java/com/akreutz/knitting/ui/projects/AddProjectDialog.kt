@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.paintedGrid
@@ -75,6 +77,8 @@ internal fun AddProjectDialog(
     initialName: String = "",
     initialDescription: String = "",
     existingSteps: List<Step> = emptyList(),
+    /** Other projects with their steps, which steps can be copied from. */
+    otherProjects: List<Pair<Project, List<Step>>> = emptyList(),
     onDelete: (() -> Unit)? = null,
     @StringRes titleRes: Int = R.string.add_project_title,
     @StringRes confirmRes: Int = R.string.add,
@@ -85,6 +89,7 @@ internal fun AddProjectDialog(
     var steps by rememberSaveable { mutableStateOf(existingSteps.map<Step, FormStep> { FormStep.Existing(it) }) }
     var removedSteps by rememberSaveable { mutableStateOf(emptyList<Step>()) }
     var showAddStep by rememberSaveable { mutableStateOf(false) }
+    var showCopySteps by rememberSaveable { mutableStateOf(false) }
     var indexBeingEdited by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
@@ -133,6 +138,13 @@ internal fun AddProjectDialog(
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(R.string.add_step))
             }
+            if (otherProjects.isNotEmpty()) {
+                OutlinedButton(onClick = { showCopySteps = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(stringResource(R.string.copy_steps))
+                }
+            }
         }
         if (onDelete != null) {
             OutlinedButton(
@@ -148,6 +160,17 @@ internal fun AddProjectDialog(
 
     if (confirmDiscard) {
         DiscardGridChangesDialog(onDismiss = { confirmDiscard = false }, onConfirm = onDismiss)
+    }
+
+    if (showCopySteps) {
+        CopyStepsDialog(
+            projects = otherProjects,
+            onDismiss = { showCopySteps = false },
+            onConfirm = { picked ->
+                steps = steps + picked.map { FormStep.Added(it.toNewStep()) }
+                showCopySteps = false
+            },
+        )
     }
 
     if (showAddStep) {

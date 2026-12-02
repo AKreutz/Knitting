@@ -69,6 +69,9 @@
         <item quantity="other">%1$d Schritte</item>
     </plurals>
     <string name="add_step">Schritt hinzufügen</string>
+    <string name="copy_steps">Schritte aus anderem Projekt kopieren</string>
+    <string name="copy_steps_title">Schritte kopieren</string>
+    <string name="copy">Kopieren</string>
     <string name="project_steps">Schritte</string>
     <string name="remove_step">Schritt entfernen</string>
     <string name="move_step_up">Schritt nach oben</string>
