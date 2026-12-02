@@ -55,8 +55,8 @@ data class Step(
     /** Pattern: how many repeats of the pattern need to be knitted. */
     val patternRepeats: Int? = null,
     /**
-     * Pattern: the stitches of the grid, one digit (base 36) per cell, row by row (see StitchLabels; '0' is knit). Null while
-     * all of them are knit.
+     * Pattern: the stitches of the grid, one digit (base 36) per cell, row by row (see StitchLabels and, for crosses,
+     * Crosses.kt; '0' is knit). Null while all of them are knit.
      */
     val patternStitches: String? = null,
     /**

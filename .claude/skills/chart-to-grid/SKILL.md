@@ -24,7 +24,7 @@ The Knitting app imports a pattern step's grid from a plain text file (`parseGri
 Every cell has a stitch and a color, so a chart with symbols on colored squares fills both blocks. A shading that only
 marks a "no stitch" cell is not a color.
 
-### Stitches (0-9, A-C)
+### Stitches (0-9, A-E)
 
 | digit | stitch | in the chart |
 |---|---|---|
@@ -41,10 +41,13 @@ marks a "no stitch" cell is not a color.
 | A | knit through the back loop (K tbl) | often a twisted loop |
 | B | purl through the back loop (P tbl) | often a twisted loop with a bar or dot |
 | C | special | any stitch without a digit of its own, e.g. Kihnu vits |
+| D | end of a cross left | the last cell of a cross held in front |
+| E | end of a cross right | the last cell of a cross held in back |
 
 Notes:
-- A cable cross spans several cells (usually 2). Give **every** cell it covers the same digit (`22` or `33`); the app
-  draws a run of equal neighbors as one diagonal.
+- A cable cross spans one or more cells (usually 2 to 4). Give its cells its digit and its **last** (rightmost) cell
+  the matching end digit: `2D`, `222D`, `33E`. A one-cell cross is just `D` or `E`. The app draws each cross as one
+  symbol from its first to its last cell, so two crosses of the same direction side by side stay apart: `2D2D`.
 - SSK and K2tog are single-cell marks. Write one digit per mark. They are not crosses, so never join them into runs.
 - Chart legends use different symbols for "hold in front" and "hold in back". Decide by the legend's wording, not by
   how the symbol is drawn: hold in front is 2, hold in back is 3. Other cable types (e.g. crosses of more than two
@@ -67,8 +70,8 @@ Notes:
    - every line except `colors` has the same length, equal to the number of columns;
    - the number of lines in each block equals the number of rows;
    - rows and columns are both at most 50;
-   - only digits 0-9 and A-C (stitches) or 0-3 (colors) appear;
-   - every cross run is the same digit across all of its cells.
+   - only digits 0-9 and A-E (stitches) or 0-3 (colors) appear;
+   - every cross is its direction's digit with the end digit in its last cell (`22D`, `3E`).
 5. Save the file. Default to `<image name>.grid.txt` next to the image unless the user names a path.
 6. Report the size (rows x columns), the symbol-to-digit mapping you used, and every cell you were unsure about
    (row and column counted as the chart numbers them, so the user can check it against the picture). Do not hide
@@ -82,7 +85,7 @@ bottom row (the chart's bottom row is knitted first and is the last line):
 ```
 1000001
 1004001
-1002201
+1002D01
 ```
 
 The same chart with the cross in the first color:
@@ -90,7 +93,7 @@ The same chart with the cross in the first color:
 ```
 1000001
 1004001
-1002201
+1002D01
 colors
 0000000
 0000000

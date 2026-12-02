@@ -58,7 +58,7 @@ internal fun DrawScope.drawPatternGrid(
     fun background(row: Int, column: Int) = palette.getOrNull(grid.colorAt(row, column))
     drawCells(grid, placement, visibleRows, visibleColumns, colors, ::background)
     drawLines(placement, visibleRows, visibleColumns, colors)
-    drawCrosses(grid, placement, visibleRows, visibleColumns, colors.stitch, ::background)
+    drawCrosses(grid, placement, visibleRows, visibleColumns, colors, ::background)
     // Covers the lines between the cells too, so crosses dim evenly across them.
     if (completedRows > 0) {
         val top = placement.cellTop((placement.rows - completedRows).coerceAtLeast(0))
@@ -87,7 +87,7 @@ private fun DrawScope.drawCells(
             val color = background(row, column)
             drawRect(color ?: colors.empty, topLeft, cell)
             val stitch = grid.stitchAt(row, column)
-            if (!isCross(stitch)) drawStitch(stitch, topLeft, cellPx, symbolColor(color, colors.stitch))
+            if (crossDirection(stitch) == null) drawStitch(stitch, topLeft, cellPx, symbolColor(color, colors.stitch))
         }
     }
 }
@@ -123,46 +123,50 @@ private fun DrawScope.drawLines(
 }
 
 /**
- * A run of neighboring cells with the same cross shares one diagonal, from a corner of the first cell to the opposite
- * corner of the last. It's drawn over the dividers so it stays unbroken across them, and cell by cell as their colors
- * may differ.
+ * Draws each cross over all of its cells, cell by cell as their colors may differ, and covers the dividers inside it, so
+ * a cross reads as one symbol and its first and last cell show where it starts and ends.
  */
 private fun DrawScope.drawCrosses(
     grid: PaintedGrid,
     placement: GridPlacement,
     visibleRows: IntRange,
     visibleColumns: IntRange,
-    stitchColor: Color,
+    colors: GridColors,
     background: (row: Int, column: Int) -> Color?,
 ) {
     val cellPx = placement.cellPx
-    val columns = placement.columns
+    val columnAxis = placement.columnAxis
     for (row in visibleRows) {
         val top = placement.cellTop(row)
-        var start = 0
-        while (start < columns) {
-            val stitch = grid.stitchAt(row, start)
-            if (!isCross(stitch)) {
-                start++
-                continue
-            }
-            var end = start
-            while (end + 1 < columns && grid.stitchAt(row, end + 1) == stitch) end++
-            val right = placement.cellLeft(end) + cellPx
-            for (column in maxOf(start, visibleColumns.first)..minOf(end, visibleColumns.last)) {
+        for (run in grid.crossRuns(row)) {
+            if (run.end < visibleColumns.first || run.start > visibleColumns.last) continue
+            val left = placement.cellLeft(run.start)
+            val right = placement.cellLeft(run.end) + cellPx
+            for (column in maxOf(run.start, visibleColumns.first)..minOf(run.end, visibleColumns.last)) {
+                // The divider after a cell inside the cross takes the colors of the cells on either side of it.
+                if (column < run.end) {
+                    val boundary = column + 1
+                    val lineLeft = placement.offset.x + columnAxis.lineStart(boundary, cellPx)
+                    val half = columnAxis.lineWidths[boundary] / 2f
+                    drawRect(background(row, column) ?: colors.empty, Offset(lineLeft, top), Size(half, cellPx))
+                    drawRect(
+                        background(row, column + 1) ?: colors.empty,
+                        Offset(lineLeft + half, top),
+                        Size(half, cellPx),
+                    )
+                }
                 drawCross(
-                    stitch = stitch,
-                    left = placement.cellLeft(start),
+                    direction = run.direction,
+                    left = left,
                     top = top,
                     right = right,
                     bottom = top + cellPx,
-                    color = symbolColor(background(row, column), stitchColor),
+                    color = symbolColor(background(row, column), colors.stitch),
                     cellPx = cellPx,
                     clipLeft = placement.cellLeft(column),
-                    clipRight = if (column == end) right else placement.cellLeft(column + 1),
+                    clipRight = if (column == run.end) right else placement.cellLeft(column + 1),
                 )
             }
-            start = end + 1
         }
     }
 }

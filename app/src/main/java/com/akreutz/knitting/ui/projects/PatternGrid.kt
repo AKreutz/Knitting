@@ -165,10 +165,28 @@ internal fun PatternGrid(
 
     // The gesture detectors outlive recompositions, so they go through these to reach the current cells
     // instead of the ones from when they were started.
+    // A stroke with a cross tool paints one cross, in the row it starts in, from the grid as it was before the stroke.
+    var crossStroke by remember { mutableStateOf<CrossStroke?>(null) }
     val paint by rememberUpdatedState<(Offset) -> Unit> { position ->
-        placement().cellAt(position)?.let { (row, column) -> grid = grid.painted(row, column, selectedTool) }
+        placement().cellAt(position)?.let { (row, column) ->
+            val direction = (selectedTool as? GridTool.Stitch)?.value?.let(::crossDirection)
+            grid = if (direction == null) {
+                grid.painted(row, column, selectedTool)
+            } else {
+                val stroke = crossStroke ?: CrossStroke(grid, row, column).also { crossStroke = it }
+                stroke.before.withCross(
+                    stroke.row,
+                    minOf(stroke.column, column),
+                    maxOf(stroke.column, column),
+                    direction,
+                )
+            }
+        }
     }
-    val commit by rememberUpdatedState { onCellsChange?.invoke(grid) }
+    val commit by rememberUpdatedState {
+        crossStroke = null
+        onCellsChange?.invoke(grid)
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         // The width is measured with onSizeChanged rather than BoxWithConstraints, because the
@@ -268,6 +286,9 @@ internal fun PatternGrid(
         )
     }
 }
+
+/** Where a stroke with a cross tool started, and the grid before it. */
+private class CrossStroke(val before: PaintedGrid, val row: Int, val column: Int)
 
 /** The grid with the cell at [row] and [column] painted with [tool]; panning paints nothing. */
 private fun PaintedGrid.painted(row: Int, column: Int, tool: GridTool): PaintedGrid {

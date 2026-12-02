@@ -261,6 +261,10 @@ const SYMBOLS = {
   11: 'M.34 .62C.64 .422 .7 .18 .5 .18C.3 .18 .36 .422 .66 .62M.34 .78H.66',
   12: 'M.5 .25V.75M.283 .375L.717 .625M.283 .625L.717 .375'
 };
+// The direction of a cross cell, 2 (left) or 3 (right), its end values 13 and 14 included; 0 for other stitches.
+const crossDir = v => v === 2 || v === 13 ? 2 : v === 3 || v === 14 ? 3 : 0;
+// Numbers the clip paths of the crosses, so they are unique on the page.
+let crossClips = 0;
 // The symbols' color on a cell: dark, or light on the dark colors.
 function ink(color) {
   if (!color) return '#2B2018';
@@ -287,7 +291,7 @@ function patternGrid(step) {
     for (let c = 0; c < cols; c++) {
       const v = stitchAt(r, c), x = gutter + c * C, y = r * C;
       svg.append(svgEl('rect', { x, y, width: C, height: C, fill: colorAt(r, c) || empty }));
-      if (v < 2 || v >= 4) {
+      if (crossDir(v) === 0) {
         const color = ink(colorAt(r, c)), cx = x + C / 2, cy = y + C / 2, i = C * .32;
         const l = x + i, rt = x + C - i, t = y + i, b = y + C - i;
         const vee = points => svg.append(svgEl('polyline', {
@@ -314,20 +318,38 @@ function patternGrid(step) {
     for (let r = 0; r <= rows; r++) if (weight(r, rows) === w)
       svg.append(svgEl('line', { x1: gutter, y1: r * C, x2: gutter + cols * C, y2: r * C, stroke, 'stroke-width': w }));
   }
-  // A run of neighboring cells with the same cross shares one diagonal, from corner to corner, drawn cell by cell as
-  // their colors may differ.
+  // Each cross is drawn over all of its cells, like the app does: the strand in front as two parallel lines, the ends of
+  // the one behind it from the other two corners, without the dividers inside it. Cell by cell, as their colors may
+  // differ. The last cell of a cross holds its end value, which keeps two crosses of the same direction apart.
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols;) {
-      const v = stitchAt(r, c);
-      if (v < 2 || v > 3) { c++; continue; }
+      const dir = crossDir(stitchAt(r, c));
+      if (!dir) { c++; continue; }
       let e = c;
-      while (e + 1 < cols && stitchAt(r, e + 1) === v) e++;
-      const n = e + 1 - c;
-      const yAt = i => v === 2 ? (r + i / n) * C : (r + 1 - i / n) * C;
-      for (let i = 0; i < n; i++) svg.append(svgEl('line', {
-        x1: gutter + (c + i) * C, x2: gutter + (c + i + 1) * C, y1: yAt(i), y2: yAt(i + 1),
-        stroke: ink(colorAt(r, c + i)), 'stroke-width': C * .07
-      }));
+      while (stitchAt(r, e) !== dir + 11 && e + 1 < cols && crossDir(stitchAt(r, e + 1)) === dir) e++;
+      const left = gutter + c * C, w = (e + 1 - c) * C, y = r * C;
+      // Points in fractions of the cross, mirrored for a cross left (2).
+      const at = (fx, fy) => [left + (dir === 2 ? 1 - fx : fx) * w, y + fy * C];
+      const t = .28;
+      const lines = [[0, 1, 2 / 3, 0], [1 / 3, 1, 1, 0], [0, 0, t, t], [1, 1, 1 - t, 1 - t]];
+      const top = weight(r, rows) / 2, bottom = weight(r + 1, rows) / 2;
+      for (let i = c; i <= e; i++) {
+        if (i < e) {
+          const lw = weight(i + 1, cols), x = gutter + (i + 1) * C;
+          svg.append(svgEl('rect', { x: x - lw / 2, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i) || empty }));
+          svg.append(svgEl('rect', { x, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i + 1) || empty }));
+        }
+        const id = 'cross' + (++crossClips);
+        const clip = svgEl('clipPath', { id });
+        clip.append(svgEl('rect', { x: gutter + i * C, y, width: C, height: C }));
+        svg.append(clip);
+        for (const [x1, y1, x2, y2] of lines) {
+          const [ax, ay] = at(x1, y1), [bx, by] = at(x2, y2);
+          svg.append(svgEl('line', {
+            x1: ax, y1: ay, x2: bx, y2: by, stroke: ink(colorAt(r, i)), 'stroke-width': C * .07, 'clip-path': 'url(#' + id + ')'
+          }));
+        }
+      }
       c = e + 1;
     }
   }

@@ -48,7 +48,7 @@ class GridImportTest {
 
     @Test
     fun rejectsUnknownValues() {
-        assertNull(parseGridLines(listOf("01D")))
+        assertNull(parseGridLines(listOf("01F")))
         assertNull(parseGridLines(listOf("01x")))
         assertNull(parseGridLines(listOf("0\u0661")))
         assertNull(parseGridLines(listOf("colors", "0124")))

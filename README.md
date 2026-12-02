@@ -95,9 +95,10 @@ A pattern step has a grid of up to 50 × 50 cells that you chart in the step for
 - **Add color** takes the name of a yarn color, in English or German, and adds its shade to the grid's colors. Added colors are kept with the step as long as a cell uses them.
 - **Move grid** pans the grid. Pinch to zoom, which is useful for large charts.
 - Tap a cell to paint it, or drag to paint a whole row or column.
+- A **cross** is a cable symbol over as many cells as you drag across in one stroke, within the row you start in; a tap makes a one-cell cross. Drag again next to it for a second cross of the same direction: each is drawn from its own start to its own end, like in printed charts, without the cell lines inside it.
 - Heavier lines mark every 5th and 10th cell, counted from the bottom right like the axis numbers, so large charts are easy to count.
 - **Copy grid from…** reuses the grid of another step in the same project.
-- **Import from file…** reads the grid from a text file of up to 50 × 50 cells, with one line per row, top row first, and one digit per cell. Stitches are 0–9 and then A–C, in the order listed above. A line `colors` after them starts a second block of the same size with the colors: 0 for none, 1–3 for the three fixed colors. Leave out either block if the chart doesn't need it; a file with only colors starts with the `colors` line. The grid takes the file's size.
+- **Import from file…** reads the grid from a text file of up to 50 × 50 cells, with one line per row, top row first, and one digit per cell. Stitches are 0–9 and then A–C, in the order listed above, followed by D and E for the last cell of a cross left and a cross right, which keeps two crosses of the same direction next to each other apart. A line `colors` after them starts a second block of the same size with the colors: 0 for none, 1–3 for the three fixed colors. Leave out either block if the chart doesn't need it; a file with only colors starts with the `colors` line. The grid takes the file's size.
 
 Copying and importing ask before they overwrite a painted grid. Changing the grid of a project in progress keeps your row within the repeat, as long as the grid still has that row.
 

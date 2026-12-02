@@ -43,12 +43,12 @@ internal val StitchLabels = listOf(
     R.string.stitch_special,
 )
 
-/** The largest stitch and, not counting added ones, color a cell can hold. */
-internal val MaxStitch = StitchLabels.lastIndex
+/**
+ * The largest stitch and, not counting added ones, color a cell can hold. Past the stitches with a tool come the ends of
+ * crosses, which the cross tools paint.
+ */
+internal val MaxStitch = CrossRightEnd
 internal val MaxColor = PatternPalette.lastIndex
-
-/** The stitches drawn as a diagonal, which neighboring cells of the same stitch share. */
-internal fun isCross(stitch: Int) = stitch == 2 || stitch == 3
 
 /** The color of a symbol on a cell painted with [background], or [default] on one without a color. */
 internal fun symbolColor(background: Color?, default: Color): Color = when {
@@ -58,13 +58,13 @@ internal fun symbolColor(background: Color?, default: Color): Color = when {
 }
 
 /**
- * Draws a cross stitch ([stitch] 2 is cross left `\`, 3 is cross right `/`) corner to corner of the
- * rectangle. The rectangle is one cell, or several neighboring cells that share a single diagonal. Only the part
- * between [clipLeft] and [clipRight] is drawn, and nothing outside of the rectangle, so the ends sit exactly on
- * its corners.
+ * Draws a cable cross in [direction] over the rectangle of its cells, like printed charts do: the strand in front as two
+ * parallel lines from the bottom edge to the top edge, leaning the way of the cross, and of the strand behind it only the
+ * ends, short lines from the two other corners. So where a cross starts and ends shows even next to another one. Only the
+ * part between [clipLeft] and [clipRight] is drawn, so each cell of a wide cross can take its own color.
  */
 internal fun DrawScope.drawCross(
-    stitch: Int,
+    direction: Int,
     left: Float,
     top: Float,
     right: Float,
@@ -75,21 +75,29 @@ internal fun DrawScope.drawCross(
     clipRight: Float = right,
 ) {
     val width = maxOf(1.25.dp.toPx(), cellPx * 0.07f)
+    // Points in fractions of the rectangle, mirrored for a cross left, whose front strand leans the other way.
+    fun at(x: Float, y: Float) = Offset(
+        left + (if (direction == CrossLeft) 1f - x else x) * (right - left),
+        top + y * (bottom - top),
+    )
+    fun line(from: Offset, to: Offset) = drawLine(color, from, to, width)
     clipRect(clipLeft, top, clipRight, bottom) {
-        if (stitch == 2) {
-            drawLine(color, Offset(left, top), Offset(right, bottom), width)
-        } else {
-            drawLine(color, Offset(left, bottom), Offset(right, top), width)
-        }
+        line(at(0f, 1f), at(2f / 3f, 0f))
+        line(at(1f / 3f, 1f), at(1f, 0f))
+        line(at(0f, 0f), at(CrossTickLength, CrossTickLength))
+        line(at(1f, 1f), at(1f - CrossTickLength, 1f - CrossTickLength))
     }
 }
 
+/** How far the ends of the strand behind reach from their corners, in fractions of the cross. */
+private const val CrossTickLength = 0.28f
+
 /**
- * Draws [stitch] in the square cell at [topLeft]: blank knit, centered dot purl, \ cross left,
- * / cross right, ring yarn over, left-leaning v (\|) SSK, right-leaning v (|/) K2tog,
+ * Draws [stitch] in the square cell at [topLeft]: blank knit, centered dot purl, a one-cell cross left or right, ring
+ * yarn over, left-leaning v (\|) SSK, right-leaning v (|/) K2tog,
  * gray cell no stitch, \ and / on a baseline M1L and M1R, twisted loop knit through the back loop, the same over a bar
  * for purl, asterisk special (any stitch without a symbol of its own). The web page draws the same symbols.
- * Neighboring crosses are drawn together by the grid, so a grid doesn't call this for them.
+ * The grid draws its crosses over all of their cells, so it doesn't call this for them.
  */
 internal fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, color: Color) {
     val inset = cellPx * 0.32f
@@ -114,7 +122,10 @@ internal fun DrawScope.drawStitch(stitch: Int, topLeft: Offset, cellPx: Float, c
     }
     when (stitch) {
         1 -> drawCircle(color, radius = maxOf(1.5.dp.toPx(), cellPx * 0.08f), center = center)
-        2, 3 -> drawCross(stitch, topLeft.x, topLeft.y, topLeft.x + cellPx, topLeft.y + cellPx, color, cellPx)
+        CrossLeft, CrossLeftEnd, CrossRight, CrossRightEnd -> {
+            val direction = if (stitch == CrossLeft || stitch == CrossLeftEnd) CrossLeft else CrossRight
+            drawCross(direction, topLeft.x, topLeft.y, topLeft.x + cellPx, topLeft.y + cellPx, color, cellPx)
+        }
         4 -> drawCircle(color, radius = cellPx * 0.2f, center = center, style = Stroke(width))
         5 -> {
             // The point is at the bottom right; the right arm is vertical.
