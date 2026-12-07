@@ -14,17 +14,24 @@ class ProjectRepository(private val db: KnittingDatabase) {
     val parts: Flow<List<Part>> = dao.observeAllParts()
     val steps: Flow<List<Step>> = dao.observeAllSteps()
 
+    /** See [contents]; reads in the current transaction if there is one. */
+    internal suspend fun read(projectId: Long): ProjectContents? =
+        dao.getProject(projectId)?.let { ProjectContents(it, dao.getParts(projectId), dao.getSteps(projectId)) }
+
     suspend fun hasProjectInProgress(): Boolean = dao.getAll().any { it.status == ProjectStatus.InProgress }
 
     /** Adds a project made in one piece with [steps] in order; does nothing if [name] is blank. */
     suspend fun add(name: String, description: String, steps: List<NewStep> = emptyList()) =
         addWithParts(name, description, listOf(NewPart(steps = steps)))
 
-    /** Adds a project with [parts] in order, each with its steps in order; does nothing if [name] is blank. */
-    suspend fun addWithParts(name: String, description: String, parts: List<NewPart>) {
+    /**
+     * Adds a project with [parts] in order, each with its steps in order; returns its id, or null (and adds nothing)
+     * if [name] is blank.
+     */
+    suspend fun addWithParts(name: String, description: String, parts: List<NewPart>): Long? {
         val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) return
-        db.withTransaction {
+        if (trimmedName.isEmpty()) return null
+        return db.withTransaction {
             val projectId = dao.insert(Project(name = trimmedName, description = description.trim().ifEmpty { null }))
             // Every project has at least one part to hold its steps.
             parts.ifEmpty { listOf(NewPart()) }.forEachIndexed { partPosition, part ->
@@ -35,6 +42,7 @@ class ProjectRepository(private val db: KnittingDatabase) {
                     dao.insertStep(step.toStep(projectId, partId).copy(position = position))
                 }
             }
+            projectId
         }
     }
 
@@ -42,7 +50,8 @@ class ProjectRepository(private val db: KnittingDatabase) {
      * Saves the project form: [parts] are the final parts in order, each with its final steps in order, and
      * [removedPartIds] and [removedStepIds] the existing ones to delete. Edited steps keep the counters they have by now,
      * not the ones they had when the form opened, as far as they still fit; a part knitted fewer times loses the
-     * counters of the copies it no longer has.
+     * counters of the copies it no longer has. Returns false and changes nothing if the project is gone or, when
+     * [expectedRevision] is given, it is no longer the [projectRevision] the form was made from; true when saved.
      */
     suspend fun edit(
         projectId: Long,
@@ -51,13 +60,17 @@ class ProjectRepository(private val db: KnittingDatabase) {
         parts: List<FormPart>,
         removedPartIds: List<Long> = emptyList(),
         removedStepIds: List<Long> = emptyList(),
-    ) {
+        expectedRevision: String? = null,
+    ): Boolean {
         val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) return
-        db.withTransaction {
+        if (trimmedName.isEmpty()) return false
+        return db.withTransaction {
+            val current = read(projectId) ?: return@withTransaction false
+            if (expectedRevision != null && projectRevision(current.project, current.parts, current.steps) != expectedRevision) {
+                return@withTransaction false
+            }
             dao.updateDetails(projectId, trimmedName, description.trim().ifEmpty { null })
             removedStepIds.forEach { dao.deleteStep(it) }
-            removedPartIds.forEach { dao.deletePart(it) }
             val partIds = parts.mapIndexed { partPosition, part ->
                 val count = part.count.coerceIn(1, MAX_PART_COUNT)
                 val partId = if (part.partId == 0L) {
@@ -83,8 +96,11 @@ class ProjectRepository(private val db: KnittingDatabase) {
                 }
                 partId to count
             }
+            // Only now, so a step moved out of a removed part is not deleted along with it.
+            removedPartIds.forEach { dao.deletePart(it) }
             // After the steps found their parts, so the counters of a step moved to a part with fewer copies go too.
             partIds.forEach { (partId, count) -> dao.deleteCountersFrom(partId, count) }
+            true
         }
     }
 

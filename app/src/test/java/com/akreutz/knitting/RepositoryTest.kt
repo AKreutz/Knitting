@@ -15,6 +15,8 @@ import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepProgress
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.contents
+import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.toNewStep
 import java.io.ByteArrayOutputStream
@@ -28,7 +30,10 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -236,6 +241,89 @@ class RepositoryTest {
         val steps = dao.getSteps(projectId)
         assertEquals(listOf("Body", "New", "Edited"), steps.map { it.name })
         assertEquals(listOf(0, 1, 2), steps.map { it.position })
+    }
+
+    private suspend fun revision(projectId: Long) = projects.contents(projectId)!!.let { projectRevision(it.project, it.parts, it.steps) }
+
+    @Test
+    fun revisionIgnoresCountingAndStatus() = runBlocking {
+        val projectId = project(ProjectStatus.Created)
+        val id = insert(rows(projectId))
+        val before = revision(projectId)
+        counters.stepStep(id, 1)
+        projects.setStatus(projectId, ProjectStatus.InProgress)
+        assertEquals(before, revision(projectId))
+    }
+
+    @Test
+    fun revisionChangesWithAStepField() = runBlocking {
+        val projectId = project()
+        val step = dao.getStep(insert(rows(projectId)))!!
+        val before = revision(projectId)
+        projects.edit(
+            projectId, "Scarf", "Wool",
+            listOf(formPart(projectId, listOf(FormStep.Existing(step, step.toNewStep().copy(needleSize = "4.0 mm"))))),
+        )
+        assertNotEquals(before, revision(projectId))
+    }
+
+    @Test
+    fun revisionDoesNotDependOnListOrder() = runBlocking {
+        val projectId = project()
+        insert(rows(projectId, position = 0))
+        insert(rows(projectId, position = 1).copy(name = "Edge"))
+        dao.insertPart(Part(projectId = projectId, name = "Hood", position = 1))
+        val c = projects.contents(projectId)!!
+        assertEquals(projectRevision(c.project, c.parts, c.steps), projectRevision(c.project, c.parts.reversed(), c.steps.reversed()))
+    }
+
+    @Test
+    fun editWithAStaleRevisionChangesNothing() = runBlocking {
+        val projectId = project()
+        val step = dao.getStep(insert(rows(projectId)))!!
+        val saved = projects.edit(
+            projectId, "Shawl", "",
+            listOf(FormPart(partOf(projectId), "Other", 2, listOf(FormStep.Added(NewStep("New", StepType.PlainRows, targetRows = 1))))),
+            removedStepIds = listOf(step.id),
+            expectedRevision = "stale",
+        )
+        assertFalse(saved)
+        assertEquals("Scarf", dao.getProject(projectId)?.name)
+        assertEquals(listOf("" to 1), dao.getParts(projectId).map { it.name to it.count })
+        assertEquals(listOf(step), dao.getSteps(projectId))
+    }
+
+    @Test
+    fun editWithTheCurrentRevisionSaves() = runBlocking {
+        val projectId = project()
+        insert(rows(projectId))
+        val saved = projects.edit(
+            projectId, "Shawl", "", listOf(formPart(projectId, emptyList())), expectedRevision = revision(projectId),
+        )
+        assertTrue(saved)
+        assertEquals("Shawl", dao.getProject(projectId)?.name)
+    }
+
+    @Test
+    fun stepMovedOutOfARemovedPartSurvives() = runBlocking {
+        val projectId = project()
+        val a = partOf(projectId)
+        val b = dao.insertPart(Part(projectId = projectId, name = "B", position = 1))
+        val step = dao.getStep(insert(rows(projectId), progress = 3))!!
+        val saved = projects.edit(
+            projectId, "Scarf", "Wool", listOf(FormPart(b, "B", 1, listOf(FormStep.Existing(step)))),
+            removedPartIds = listOf(a),
+        )
+        assertTrue(saved)
+        assertEquals(b, dao.getStep(step.id)?.partId)
+        assertEquals(3, counter(step.id).first)
+    }
+
+    @Test
+    fun addWithPartsReturnsTheId() = runBlocking {
+        val id = projects.addWithParts("Hat", "", listOf(NewPart()))
+        assertEquals("Hat", dao.getProject(id!!)?.name)
+        assertNull(projects.addWithParts("  ", "", listOf(NewPart())))
     }
 
     @Test
