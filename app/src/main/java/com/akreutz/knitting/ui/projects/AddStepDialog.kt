@@ -126,7 +126,7 @@ fun AddStepDialog(
     val initialGrid = remember(initial) { initial?.paintedGrid() }
     var grid by rememberSaveable { mutableStateOf(initialGrid) }
     val fittedGrid = gridSize?.let { (r, c) -> grid?.resizedTo(r, c) }
-    val gridChanged =grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
+    val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
     val newStep = StepInput(
         name = name,
         type = type,

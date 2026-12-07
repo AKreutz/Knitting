@@ -35,9 +35,10 @@ class StepRulesTest {
     }
 
     @Test fun patternGridIsFittedFromTheBottomRight() {
-        val grid = PaintedGrid(rows = 2, columns = 2, stitches = "1001", colors = "0000")
-        val step = StepInput("Cable", StepType.Pattern, patternRows = 1, patternColumns = 1, patternRepeats = 3).toNewStep(grid)!!
-        assertEquals("1", step.patternStitches)
+        fun fitted(stitches: String) = StepInput("Cable", StepType.Pattern, patternRows = 1, patternColumns = 1, patternRepeats = 3)
+            .toNewStep(PaintedGrid(rows = 2, columns = 2, stitches = stitches, colors = "0000"))!!.patternStitches
+        assertEquals("1", fitted("0001"))
+        assertNull(fitted("1000"))
     }
 
     @Test fun otherTypesDropTheGrid() = assertNull(
