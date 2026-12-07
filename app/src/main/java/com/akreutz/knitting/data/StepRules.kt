@@ -94,3 +94,24 @@ internal fun mmToText(mm: Int): String =
 /** The millimeters of a centimeter text such as "2.5", or null when it is not a number. */
 internal fun textToMm(text: String): Int? =
     text.toBigDecimalOrNull()?.movePointRight(1)?.toInt()
+
+/** What the step form would show for this step, so saving it unchanged gives the same step again. */
+internal fun Step.toStepInput(): StepInput = StepInput(
+    name = name,
+    type = type,
+    color = color,
+    targetRows = targetRows,
+    stitchCount = stitchCount,
+    method = method,
+    needleSize = needleSize,
+    description = description,
+    shapingCount = shapingCount,
+    pattern = pattern,
+    shapingInterval = shapingInterval,
+    rowPattern = rowPattern,
+    patternRows = patternRows,
+    patternColumns = patternColumns,
+    patternRepeats = patternRepeats,
+    trackInCm = trackInCm,
+    targetMm = targetMm,
+)

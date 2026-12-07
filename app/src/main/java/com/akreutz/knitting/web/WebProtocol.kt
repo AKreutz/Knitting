@@ -115,7 +115,7 @@ object WebProtocol {
     }
 
     /** The color as `#rrggbb`. */
-    private fun hex(color: Color): String =
+    internal fun hex(color: Color): String =
         "#%02x%02x%02x".format(Locale.ROOT, (color.red * 255 + 0.5f).toInt(), (color.green * 255 + 0.5f).toInt(), (color.blue * 255 + 0.5f).toInt())
 
     private fun quote(text: String): String = buildString {
