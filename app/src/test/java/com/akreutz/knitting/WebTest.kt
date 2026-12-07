@@ -231,4 +231,19 @@ class WebTest {
             assertEquals(text, received)
         }
     }
+
+    @Test
+    fun oversizedBodyWithoutThePinAnswers401() {
+        serving { port ->
+            // Only the headers are sent; the server must answer without waiting for the 2 MB it announces.
+            java.net.Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 4_000
+                socket.getOutputStream().write(
+                    "POST /api/project HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n".toByteArray(),
+                )
+                val status = socket.getInputStream().bufferedReader().readLine()
+                assertTrue(status, status.startsWith("HTTP/1.1 401"))
+            }
+        }
+    }
 }

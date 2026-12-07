@@ -180,6 +180,10 @@ class CounterWebServer(
             emptyMap()
         }
         if (length < 0) return null
+        // Without the PIN the body is never read, so nobody can make the phone take it in before being let in.
+        if (path.startsWith("/api/") && !pinMatches(headers["x-pin"])) {
+            return Request(parts[0], path, query, headers, "")
+        }
         if (length > if (path == "/api/project") MAX_PROJECT_BODY else MAX_BODY) {
             // Read what a reasonable client still sends, so closing with unread data does not reset the connection
             // before the browser has seen the 413.
