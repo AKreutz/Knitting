@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.MAX_PATTERN_SIZE
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.ui.theme.Spacing
 import java.io.IOException

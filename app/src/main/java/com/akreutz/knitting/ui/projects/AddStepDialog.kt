@@ -48,17 +48,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
-import com.akreutz.knitting.data.MM_PER_CM
+import com.akreutz.knitting.data.MAX_PATTERN_SIZE
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.StepInput
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.mmToText
+import com.akreutz.knitting.data.textToMm
+import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
-
-/** Largest pattern grid the user can create, so cells stay tappable. */
-internal const val MAX_PATTERN_SIZE = 50
 
 @StringRes
 internal fun RowPattern.labelRes(): Int = when (this) {
@@ -125,61 +126,26 @@ fun AddStepDialog(
     val initialGrid = remember(initial) { initial?.paintedGrid() }
     var grid by rememberSaveable { mutableStateOf(initialGrid) }
     val fittedGrid = gridSize?.let { (r, c) -> grid?.resizedTo(r, c) }
-    val savedGrid = fittedGrid?.withoutUnusedColors()
-    val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
-    val newStep = when (type) {
-        StepType.Pattern -> gridSize?.let { (r, c) ->
-            val length = if (trackInCm) lengthMm else repeats?.takeIf { it > 0 }
-            length?.let {
-                NewStep(
-                    name = name,
-                    type = type,
-                    patternRows = r,
-                    patternColumns = c,
-                    patternRepeats = if (trackInCm) null else it,
-                    patternStitches = savedGrid?.storedStitches,
-                    patternColors = savedGrid?.storedColors,
-                    patternCustomColors = savedGrid?.storedCustomColors,
-                    trackInCm = trackInCm,
-                    targetMm = if (trackInCm) it else null,
-                )
-            }
-        }
-        StepType.Increases, StepType.Decreases -> shaping?.takeIf { it > 0 }?.let {
-            NewStep(
-                name = name,
-                type = type,
-                shapingCount = it,
-                pattern = pattern.trim().ifEmpty { null },
-                // An interval of 1 would be every round, which is just counting the increases or decreases.
-                shapingInterval = shapingInterval.toIntOrNull()?.takeIf { it >= 2 },
-            )
-        }
-        StepType.CastOn -> stitches?.takeIf { it > 0 }?.let {
-            NewStep(
-                name = name,
-                type = type,
-                stitchCount = it,
-                method = method.trim().ifEmpty { null },
-                needleSize = needleSize.trim().ifEmpty { null },
-            )
-        }
-        StepType.Special -> NewStep(
-            name = name,
-            type = type,
-            description = description.trim().ifEmpty { null },
-        )
-        else -> (if (trackInCm) lengthMm else rows?.takeIf { it > 0 })?.let {
-            NewStep(
-                name = name,
-                type = type,
-                targetRows = if (trackInCm) null else it,
-                rowPattern = rowPattern.takeIf { type == StepType.PlainRows },
-                trackInCm = trackInCm,
-                targetMm = if (trackInCm) it else null,
-            )
-        }
-    }?.copy(color = color.trim().ifEmpty { null })
+    val gridChanged =grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
+    val newStep = StepInput(
+        name = name,
+        type = type,
+        color = color,
+        targetRows = rows,
+        stitchCount = stitches,
+        method = method,
+        needleSize = needleSize,
+        description = description,
+        shapingCount = shaping,
+        pattern = pattern,
+        shapingInterval = shapingInterval.toIntOrNull(),
+        rowPattern = rowPattern,
+        patternRows = gridRows.toIntOrNull(),
+        patternColumns = gridColumns.toIntOrNull(),
+        patternRepeats = repeats,
+        trackInCm = trackInCm,
+        targetMm = lengthMm,
+    ).toNewStep(grid)
 
     val hasLength = type == StepType.Pattern || type == StepType.PlainRows
     var confirmGridLoss by rememberSaveable { mutableStateOf(false) }
@@ -200,7 +166,7 @@ fun AddStepDialog(
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
-        confirmEnabled = name.isNotBlank() && newStep != null,
+        confirmEnabled = newStep != null,
         onConfirm = {
             newStep?.let { step ->
                 val kept = step.paintedGrid()?.paintedCount ?: 0
@@ -565,14 +531,6 @@ private fun CmToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         )
     }
 }
-
-/** Millimeters as the centimeter text the user edits, e.g. 25 -> "2.5". */
-private fun mmToText(mm: Int): String =
-    if (mm % MM_PER_CM == 0) "${mm / MM_PER_CM}" else "${mm / MM_PER_CM}.${mm % MM_PER_CM}"
-
-/** The millimeters of a centimeter text such as "2.5", or null when it is not a number. */
-private fun textToMm(text: String): Int? =
-    text.toBigDecimalOrNull()?.movePointRight(1)?.toInt()
 
 /** Like [NumberField], but accepts one decimal place, for lengths in centimeters. */
 @Composable

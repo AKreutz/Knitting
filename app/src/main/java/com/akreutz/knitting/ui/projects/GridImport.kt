@@ -1,5 +1,6 @@
 package com.akreutz.knitting.ui.projects
 
+import com.akreutz.knitting.data.MAX_PATTERN_SIZE
 import com.akreutz.knitting.data.PaintedGrid
 import java.util.Locale
 
