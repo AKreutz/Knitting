@@ -14,14 +14,16 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.URLDecoder
 import java.net.Socket
 import java.security.MessageDigest
 
 /**
  * A minimal HTTP server that lets a browser on the same network read and change the counters.
  *
- * `GET /` serves [page]; `GET /api/state` and `POST /api/step` need the [pin] in an `X-Pin` header, so a page from
- * another site cannot use them (the header forces a preflight, which this server never allows).
+ * `GET /` serves [page] and `GET /projects.js` serves [script]. Every path under `/api/` needs the [pin] in an `X-Pin`
+ * header, so a page from another site cannot use them (the header forces a preflight, which this server never allows):
+ * `GET /api/state`, `POST /api/step`, `GET /api/projects`, `GET /api/project?id=` and `POST /api/project`.
  */
 class CounterWebServer(
     private val port: Int,
@@ -29,6 +31,10 @@ class CounterWebServer(
     private val page: () -> ByteArray,
     private val state: suspend () -> String,
     private val step: suspend (WebStep) -> Unit,
+    private val script: () -> ByteArray,
+    private val projects: suspend () -> String,
+    private val project: suspend (Long) -> String?,
+    private val saveProject: suspend (String) -> WebAnswer,
 ) {
     /** The port the server listens on, once it does; differs from the requested one when that is 0. */
     val boundPort = CompletableDeferred<Int>()
@@ -86,7 +92,8 @@ class CounterWebServer(
     }
 
     private suspend fun respond(request: Request): Response {
-        val api = request.path == "/api/state" || request.path == "/api/step"
+        if (request.tooLarge) return Response(413, "text/plain", "Payload too large".toByteArray())
+        val api = request.path.startsWith("/api/")
         if (api && !pinMatches(request.headers["x-pin"])) {
             // Slows down guessing the PIN without blocking other connections.
             delay(WRONG_PIN_DELAY_MS)
@@ -101,7 +108,19 @@ class CounterWebServer(
                 step(tap)
                 json(state())
             }
-            api -> Response(405, "text/plain", "Method not allowed".toByteArray())
+            request.method == "GET" && request.path == "/projects.js" ->
+                Response(200, "text/javascript; charset=utf-8", script())
+            request.method == "GET" && request.path == "/api/projects" -> json(projects())
+            request.method == "GET" && request.path == "/api/project" -> {
+                val body = request.query["id"]?.toLongOrNull()?.let { project(it) }
+                if (body == null) Response(404, "text/plain", "Not found".toByteArray()) else json(body)
+            }
+            request.method == "POST" && request.path == "/api/project" -> {
+                val answer = saveProject(request.body)
+                Response(answer.status, "application/json; charset=utf-8", answer.json.toByteArray())
+            }
+            api && request.path in API_PATHS -> Response(405, "text/plain", "Method not allowed".toByteArray())
+            api -> Response(404, "text/plain", "Not found".toByteArray())
             else -> Response(404, "text/plain", "Not found".toByteArray())
         }
     }
@@ -111,7 +130,14 @@ class CounterWebServer(
     private fun pinMatches(given: String?): Boolean =
         given != null && MessageDigest.isEqual(given.toByteArray(), pin().toByteArray())
 
-    private class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String)
+    private class Request(
+        val method: String,
+        val path: String,
+        val query: Map<String, String>,
+        val headers: Map<String, String>,
+        val body: String,
+        val tooLarge: Boolean = false,
+    )
 
     private class Response(val status: Int, val contentType: String, val body: ByteArray) {
         fun toBytes(): ByteArray {
@@ -121,6 +147,8 @@ class CounterWebServer(
                 401 -> "Unauthorized"
                 404 -> "Not Found"
                 405 -> "Method Not Allowed"
+                409 -> "Conflict"
+                413 -> "Payload Too Large"
                 else -> "Internal Server Error"
             }
             val head = "HTTP/1.1 $status $reason\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\n" +
@@ -142,7 +170,28 @@ class CounterWebServer(
             if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
         }
         val length = headers["content-length"]?.toIntOrNull() ?: 0
-        if (length !in 0..MAX_BODY) return null
+        val path = parts[1].substringBefore('?')
+        val query = try {
+            parts[1].substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
+                URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+            }
+        } catch (e: IllegalArgumentException) {
+            // A malformed escape; the route will not find what it asks for.
+            emptyMap()
+        }
+        if (length < 0) return null
+        if (length > if (path == "/api/project") MAX_PROJECT_BODY else MAX_BODY) {
+            // Read what a reasonable client still sends, so closing with unread data does not reset the connection
+            // before the browser has seen the 413.
+            var left = minOf(length, MAX_DRAIN).toLong()
+            val scrap = ByteArray(8_192)
+            while (left > 0) {
+                val n = input.read(scrap, 0, minOf(scrap.size.toLong(), left).toInt())
+                if (n < 0) break
+                left -= n
+            }
+            return Request(parts[0], path, query, headers, "", tooLarge = true)
+        }
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
@@ -150,7 +199,7 @@ class CounterWebServer(
             if (n < 0) return null
             read += n
         }
-        return Request(parts[0], parts[1].substringBefore('?'), headers, String(body))
+        return Request(parts[0], path, query, headers, String(body, Charsets.UTF_8))
     }
 
     private fun InputStream.readLine(): String? {
@@ -170,5 +219,8 @@ class CounterWebServer(
         const val MAX_HEADERS = 64
         const val MAX_LINE = 8_192
         const val MAX_BODY = 1_024
+        const val MAX_DRAIN = 8_388_608
+        const val MAX_PROJECT_BODY = 1_048_576
+        val API_PATHS = setOf("/api/state", "/api/step", "/api/projects", "/api/project")
     }
 }

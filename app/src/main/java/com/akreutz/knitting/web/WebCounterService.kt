@@ -35,13 +35,19 @@ class WebCounterService : Service() {
         startInForeground()
         if (job == null) {
             job = scope.launch {
-                val counters = DataContainer.get(applicationContext).counters
+                val data = DataContainer.get(applicationContext)
+                val counters = data.counters
+                val webProjects = WebProjects(data.projects)
                 val server = CounterWebServer(
                     port = WebSettings.PORT,
                     pin = { WebSettings.pin(applicationContext) },
                     page = { page() },
                     state = { WebProtocol.encode(counters.active()) },
                     step = { counters.stepStep(it.stepId, it.delta) },
+                    script = { assets.open(SCRIPT).use { it.readBytes() } },
+                    projects = { webProjects.list() },
+                    project = { webProjects.get(it) },
+                    saveProject = { webProjects.save(it) },
                 )
                 try {
                     server.boundPort.invokeOnCompletion { if (it == null) WebStatus.set(WebConnection.Running) }
@@ -105,5 +111,6 @@ class WebCounterService : Service() {
         const val CHANNEL_ID = "web"
         const val NOTIFICATION_ID = 2
         const val PAGE = "web/index.html"
+        const val SCRIPT = "web/projects.js"
     }
 }

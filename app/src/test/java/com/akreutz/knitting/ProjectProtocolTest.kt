@@ -133,4 +133,18 @@ class ProjectProtocolTest {
         assertEquals(name, save.description)
         assertEquals(name, save.parts[0].name)
     }
+
+    @Test
+    fun rejectsGridsOutsideTheSizeLimit() {
+        fun body(rows: Long, cols: Long, cells: String) =
+            """{"name":"P","description":"","parts":[{"name":"","count":1,"steps":[{"name":"s","type":"Pattern",""" +
+                """"grid":null},{"id":null,"name":"s","type":"Pattern","grid":{"rows":$rows,"cols":$cols,""" +
+                """"stitches":"$cells","colors":"$cells"}}]}]}"""
+        assertEquals(1, ProjectProtocol.parseSave(body(1, 1, "0"))!!.parts[0].steps[1].grid!!.rows)
+        assertNull(ProjectProtocol.parseSave(body(51, 1, "0".repeat(51))))
+        assertNull(ProjectProtocol.parseSave(body(1, 51, "0".repeat(51))))
+        assertNull(ProjectProtocol.parseSave(body(0, 1, "")))
+        // 65536 * 65536 overflows an Int to 0, which an empty layer would match.
+        assertNull(ProjectProtocol.parseSave(body(65536, 65536, "")))
+    }
 }

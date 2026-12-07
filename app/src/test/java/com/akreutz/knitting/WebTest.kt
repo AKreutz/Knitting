@@ -9,6 +9,7 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.activeProject
 import com.akreutz.knitting.web.CounterWebServer
+import com.akreutz.knitting.web.WebAnswer
 import com.akreutz.knitting.web.WebProtocol
 import com.akreutz.knitting.web.WebStep
 import kotlinx.coroutines.launch
@@ -127,6 +128,10 @@ class WebTest {
             page = { "<html>".toByteArray() },
             state = { """{"project":null}""" },
             step = { taps += it },
+            script = { ByteArray(0) },
+            projects = { "" },
+            project = { null },
+            saveProject = { WebAnswer(200, "") },
         )
         val job = launch { server.run() }
         try {
@@ -142,6 +147,88 @@ class WebTest {
             assertEquals(listOf(WebStep(3, -1)), taps)
         } finally {
             job.cancel()
+        }
+    }
+
+    private fun serving(
+        saveProject: suspend (String) -> WebAnswer = { WebAnswer(200, "{}") },
+        projects: suspend () -> String = { "[]" },
+        project: suspend (Long) -> String? = { null },
+        script: () -> ByteArray = { ByteArray(0) },
+        block: suspend (Int) -> Unit,
+    ) = runBlocking {
+        val server = CounterWebServer(
+            port = 0,
+            pin = { "123456" },
+            page = { "<html>".toByteArray() },
+            state = { """{"project":null}""" },
+            step = {},
+            script = script,
+            projects = projects,
+            project = project,
+            saveProject = saveProject,
+        )
+        val job = launch { server.run() }
+        try {
+            block(withTimeout(5_000) { server.boundPort.await() })
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun projectRoutesNeedThePin() = serving { port ->
+        assertEquals(401, request(port, "/api/projects").first)
+        assertEquals(401, request(port, "/api/project?id=1").first)
+        assertEquals(401, request(port, "/api/project", "POST", body = "{}").first)
+        assertEquals(401, request(port, "/api/project", "POST", "000000", "{}").first)
+    }
+
+    @Test
+    fun projectRoutesRelay() {
+        val saved = mutableListOf<String>()
+        serving(
+            projects = { """{"projects":[]}""" },
+            project = { if (it == 7L) """{"id":7}""" else null },
+            saveProject = { saved += it; WebAnswer(409, """{"error":"changed"}""") },
+            script = { "var a;".toByteArray() },
+        ) { port ->
+            assertEquals(200 to """{"projects":[]}""", request(port, "/api/projects", pin = "123456"))
+            assertEquals(200 to """{"id":7}""", request(port, "/api/project?id=7", pin = "123456"))
+            assertEquals(404, request(port, "/api/project?id=8", pin = "123456").first)
+            assertEquals(404, request(port, "/api/project", pin = "123456").first)
+            assertEquals(404, request(port, "/api/project?id=x", pin = "123456").first)
+            assertEquals(404, request(port, "/api/project?id=%zz", pin = "123456").first)
+            assertEquals(409 to """{"error":"changed"}""", request(port, "/api/project", "POST", "123456", "{\"a\":1}"))
+            assertEquals(listOf("{\"a\":1}"), saved)
+            assertEquals(200 to "var a;", request(port, "/projects.js"))
+        }
+    }
+
+    @Test
+    fun largeProjectBodyIsAccepted() {
+        var length = 0
+        serving(saveProject = { length = it.length; WebAnswer(200, "{}") }) { port ->
+            assertEquals(200, request(port, "/api/project", "POST", "123456", "x".repeat(300_000)).first)
+            assertEquals(300_000, length)
+        }
+    }
+
+    @Test
+    fun oversizedBodyAnswers413() {
+        serving { port ->
+            assertEquals(413, request(port, "/api/project", "POST", "123456", "x".repeat(2_000_000)).first)
+            assertEquals(413, request(port, "/api/step", "POST", "123456", "x".repeat(2_000)).first)
+        }
+    }
+
+    @Test
+    fun bodyIsReadAsUtf8() {
+        val text = "Ärmel „links“ 🧶"
+        var received = ""
+        serving(saveProject = { received = it; WebAnswer(200, "{}") }) { port ->
+            request(port, "/api/project", "POST", "123456", text)
+            assertEquals(text, received)
         }
     }
 }
