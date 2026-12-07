@@ -59,11 +59,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.FormStep
@@ -71,6 +73,7 @@ import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
 import com.akreutz.knitting.data.ProjectStatus
+import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.ui.theme.KnittingTheme
@@ -86,6 +89,7 @@ fun ProjectsScreen(
     viewModel: ProjectsViewModel = viewModel(),
 ) {
     val resources = LocalResources.current
+    val context = LocalContext.current
     val projects by viewModel.projects.collectAsState()
     val stepsByProject by viewModel.stepsByProject.collectAsState()
     val partsByProject by viewModel.partsByProject.collectAsState()
@@ -98,6 +102,10 @@ fun ProjectsScreen(
     var projectToCombineId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToCombine = projects.firstOrNull { it.id == projectToCombineId }
     val projectToEdit = projects.firstOrNull { it.id == projectToEditId }
+    // The revision the form opened with, so saving can be refused when the browser changed the project since.
+    val editRevision = rememberSaveable(projectToEditId) {
+        projectToEdit?.let { projectRevision(it, partsByProject[it.id].orEmpty(), stepsByProject[it.id].orEmpty()) }.orEmpty()
+    }
     // The projects whose steps the project form can copy, each with its parts that have steps.
     val projectsWithSteps = projects.mapNotNull { project ->
         val steps = stepsByProject[project.id].orEmpty().groupBy { it.partId }
@@ -170,8 +178,13 @@ fun ProjectsScreen(
                 projectToEditId = null
             },
             onConfirm = { name, description, parts, removedParts, removedSteps ->
-                viewModel.editProject(projectToEdit, name, description, parts, removedParts, removedSteps)
-                projectToEditId = null
+                viewModel.editProject(projectToEdit, name, description, parts, removedParts, removedSteps, editRevision) { saved ->
+                    if (saved) {
+                        projectToEditId = null
+                    } else {
+                        Toast.makeText(context, R.string.edit_project_changed_elsewhere, Toast.LENGTH_LONG).show()
+                    }
+                }
             },
         )
     }

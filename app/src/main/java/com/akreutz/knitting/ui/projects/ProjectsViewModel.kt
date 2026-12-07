@@ -79,9 +79,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         parts: List<FormPart>,
         removedParts: List<Long>,
         removedSteps: List<Step>,
+        expectedRevision: String,
+        onSaved: (Boolean) -> Unit,
     ) {
         viewModelScope.launch {
-            repository.edit(project.id, name, description, parts, removedParts, removedSteps.map { it.id })
+            onSaved(repository.edit(project.id, name, description, parts, removedParts, removedSteps.map { it.id }, expectedRevision))
         }
     }
 
