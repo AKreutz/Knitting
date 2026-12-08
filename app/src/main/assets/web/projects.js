@@ -718,7 +718,8 @@ function stepFields(p, s, marks, update) {
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.altKey) return;
     const target = e.target;
-    if (!target.matches('input, select, textarea')) return;
+    // The grid editor's own fields keep their Enter, such as adding a color.
+    if (!target.matches('input, select, textarea') || target.closest('.gedit')) return;
     const add = e.ctrlKey || e.metaKey;
     if (target.tagName === 'TEXTAREA' && !add) return;
     const fields = [...box.querySelectorAll('input, select, textarea')];

@@ -271,6 +271,8 @@ function mountGridEditor(box, grid, options) {
   });
   paint.addEventListener('pointermove', e => {
     if (!stroke || e.pointerId !== stroke.id) return;
+    // The button is up without a pointerup having come (the window lost it): the stroke ended where it was.
+    if (e.pointerType === 'mouse' && e.buttons === 0) { finish(e, true); return; }
     const cell = cellAt(e, true);
     if (cell[0] === stroke.last[0] && cell[1] === stroke.last[1]) return;
     stroke.cells.push(...cellsBetween(stroke.last, cell));
@@ -290,11 +292,14 @@ function mountGridEditor(box, grid, options) {
   };
   paint.addEventListener('pointerup', e => finish(e, true));
   paint.addEventListener('pointercancel', e => finish(e, false));
+  // Losing the pointer mid-stroke drops the stroke; after a pointerup there is none left to drop.
+  paint.addEventListener('lostpointercapture', e => finish(e, false));
 
   function undo() { if (ui.history.canUndo) { ui.history.undo(); schedule(ui.history.current, true); changed(); } }
   function redo() { if (ui.history.canRedo) { ui.history.redo(); schedule(ui.history.current, true); changed(); } }
   root.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    // Not during a stroke, which would put back what was undone when it ends.
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || stroke) return;
     const key = e.key.toLowerCase();
     if (key === 'z' && !e.shiftKey) undo();
     else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
