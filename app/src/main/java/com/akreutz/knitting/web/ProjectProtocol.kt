@@ -1,7 +1,6 @@
 package com.akreutz.knitting.web
 
 import com.akreutz.knitting.data.MAX_PART_COUNT
-import com.akreutz.knitting.data.MAX_PATTERN_SIZE
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
@@ -167,17 +166,16 @@ object ProjectProtocol {
             targetMm = json.int("targetMm"),
         )
         val id = json.long("id")
-        val grid = json.optJSONObject("grid")?.let { parseGrid(it) ?: return null }
+        val grid = json.optJSONObject("grid")?.let { parseGrid(it) }
         return SaveStep(id, input, grid)
     }
 
-    private fun parseGrid(json: JSONObject): PaintedGrid? {
+    /** The grid as sent; whether its size and cells are valid is checked with the step it belongs to (`hasValidCells`). */
+    private fun parseGrid(json: JSONObject): PaintedGrid {
         val rows = json.getInt("rows")
         val columns = json.getInt("cols")
         val stitches = json.getString("stitches")
         val colors = json.getString("colors")
-        if (rows !in 1..MAX_PATTERN_SIZE || columns !in 1..MAX_PATTERN_SIZE) return null
-        if (stitches.length != rows * columns || colors.length != rows * columns) return null
         val names = json.optJSONArray("colorNames")
         return PaintedGrid(rows, columns, stitches, colors, List(names?.length() ?: 0) { names!!.getString(it) })
     }

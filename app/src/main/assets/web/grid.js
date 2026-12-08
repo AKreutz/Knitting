@@ -91,20 +91,30 @@ function paintedCount(grid) {
   return count;
 }
 
-// The grid without the added colors no cell has, the others renumbered in order.
-function withoutUnusedColors(grid) {
-  const first = GRID_CONST.FIRST_CUSTOM_COLOR;
-  const names = grid.colorNames || [];
-  const used = names.map((_, i) => i).filter(i => grid.colors.toUpperCase().includes(charOf(first + i)));
-  const colors = grid.colors.split('').map(ch => {
-    const custom = digitOf(ch) - first;
-    if (custom < 0) return ch;
-    const index = used.indexOf(custom);
-    return index < 0 ? '0' : charOf(first + index);
-  }).join('');
-  const out = { ...grid, colors, colorNames: used.map(i => names[i]) };
-  if (grid.customColors) out.customColors = used.map(i => grid.customColors[i]);
-  return out;
+// The grid a save sends for a step whose grid was changed in the page, fitted to rows x cols (when they are a size), or
+// null when it is the same as the loaded one, so the stored grid is kept. Without a loaded grid an empty one is the same.
+function gridToSend(grid, loaded, rows, cols) {
+  const fit = g => rows >= 1 && cols >= 1 ? resizeGrid(g, rows, cols) : g;
+  const g = fit(grid);
+  if (!loaded) return paintedCount(g) === 0 && !(g.colorNames || []).length ? null : g;
+  const was = fit(loaded);
+  return g.stitches === was.stitches && g.colors === was.colors &&
+    JSON.stringify(g.colorNames || []) === JSON.stringify(was.colorNames || []) ? null : g;
+}
+
+// A list loaded at most once: load() resolves to the list, or to null when it could not be had (the PIN was asked
+// for), which is not kept, so the next call tries again, as after a failure. Until then the list is empty.
+function loadOnce(load) {
+  let kept = null;
+  return () => {
+    if (!kept) {
+      kept = load().then(list => {
+        if (!list) kept = null;
+        return list || [];
+      }, () => { kept = null; return []; });
+    }
+    return kept;
+  };
 }
 
 // The undo history of one grid: the grids it went through, and where in them it is.
@@ -166,7 +176,7 @@ const emptyGrid = (rows, cols) =>
  *
  * The phone answers what only it knows through three more options: colors() resolves to the yarn colors it has a shade
  * for, [{ name, shade }] with lower-case names; importText(text) resolves to the grid read from a file, or null; and
- * copySources() lists the grids this one can be copied from, [{ label, grid }]. Returns { setGrid(grid), destroy() }.
+ * copySources() lists the grids this one can be copied from, [{ label, grid }].
  */
 function mountGridEditor(box, grid, options) {
   const ui = options.ui;
@@ -210,7 +220,12 @@ function mountGridEditor(box, grid, options) {
     say('');
     options.onChange(h.canUndo ? h.current : ui.base);
     renderTools();
-    if (actions.isConnected) renderActions();
+    if (!actions.isConnected) return;
+    // The actions are made again; what had the focus there gets it back.
+    const focused = actions.contains(document.activeElement) ? document.activeElement.dataset.g : null;
+    renderActions();
+    const again = focused && actions.querySelector('[data-g="' + focused + '"]');
+    if (again && !again.disabled) again.focus();
   };
   const say = text => { message.textContent = text; };
 
@@ -300,6 +315,8 @@ function mountGridEditor(box, grid, options) {
   root.addEventListener('keydown', e => {
     // Not during a stroke, which would put back what was undone when it ends.
     if (!(e.ctrlKey || e.metaKey) || e.altKey || stroke) return;
+    // A text field keeps its own undo.
+    if (e.target.matches('input[type=text], textarea')) return;
     const key = e.key.toLowerCase();
     if (key === 'z' && !e.shiftKey) undo();
     else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
@@ -406,7 +423,7 @@ function mountGridEditor(box, grid, options) {
       input.value = '';
     };
     options.colors().then(list => {
-      if (document.getElementById('yarnColorNames')) return;
+      if (!list.length || document.getElementById('yarnColorNames')) return;
       const datalist = el('datalist');
       datalist.id = 'yarnColorNames';
       for (const c of list) datalist.append(new Option(c.name));
@@ -461,12 +478,5 @@ function mountGridEditor(box, grid, options) {
   renderTools();
   renderActions();
   draw(ui.history.current);
-  return {
-    setGrid(g) {
-      if (!sameSize(g, ui.history.current)) { ui.history = new GridHistory(g); ui.base = g; }
-      draw(ui.history.current);
-      renderTools();
-    },
-    destroy() { if (frame) cancelAnimationFrame(frame); root.remove(); }
-  };
 }
+

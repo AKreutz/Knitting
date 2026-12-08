@@ -40,4 +40,13 @@ class GridRulesTest {
 
     @Test
     fun acceptsLowerCaseDigits() = assertTrue(grid("abcde").hasValidCells())
+
+    @Test
+    fun rejectsSizesOutsideTheLimit() {
+        assertTrue(PaintedGrid(50, 50, "0".repeat(2500), "0".repeat(2500)).hasValidCells())
+        assertFalse(PaintedGrid(51, 1, "0".repeat(51), "0".repeat(51)).hasValidCells())
+        assertFalse(PaintedGrid(0, 1, "", "").hasValidCells())
+        // 65536 * 65536 overflows an Int to 0, which empty layers would match.
+        assertFalse(PaintedGrid(65536, 65536, "", "").hasValidCells())
+    }
 }

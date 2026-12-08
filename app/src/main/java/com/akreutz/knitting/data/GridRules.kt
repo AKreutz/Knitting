@@ -15,13 +15,15 @@ fun isCellDigit(char: Char, maxValue: Int): Boolean =
     char.code < 128 && char.digitToIntOrNull(PaintedGrid.CELL_RADIX).let { it != null && it <= maxValue }
 
 /**
- * Whether every cell holds a value the app's grid editor could have painted: both layers have a digit per cell, the
+ * Whether every cell holds a value the app's grid editor could have painted: a size of 1 to [MAX_PATTERN_SIZE] each way,
+ * both layers with a digit per cell, the
  * stitches are at most [MAX_STITCH], and the colors refer to none, a fixed color or one of the [PaintedGrid.customColors],
  * of which there are at most [PaintedGrid.MAX_CUSTOM_COLORS].
  */
 fun PaintedGrid.hasValidCells(): Boolean {
+    if (rows !in 1..MAX_PATTERN_SIZE || columns !in 1..MAX_PATTERN_SIZE) return false
     val size = rows * columns
-    if (rows < 1 || columns < 1 || stitches.length != size || colors.length != size) return false
+    if (stitches.length != size || colors.length != size) return false
     if (customColors.size > PaintedGrid.MAX_CUSTOM_COLORS) return false
     val maxColor = PaintedGrid.FIRST_CUSTOM_COLOR - 1 + customColors.size
     return stitches.all { isCellDigit(it, MAX_STITCH) } && colors.all { isCellDigit(it, maxColor) }

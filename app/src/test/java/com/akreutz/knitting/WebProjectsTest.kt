@@ -165,7 +165,31 @@ class WebProjectsTest {
         val answer = web.save(
             body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "4000", "Glitter")) },
         )
+        assertRefused(answer, ids)
+    }
+
+    /** A 400 that names the second step of the first part, with nothing stored. */
+    private suspend fun assertRefused(answer: com.akreutz.knitting.web.WebAnswer, ids: Ids) {
         assertEquals(400, answer.status)
+        val error = JSONObject(answer.json)
+        assertEquals(0, error.getInt("part"))
+        assertEquals(1, error.getInt("step"))
+        val step = dao.getStep(ids.pattern)!!
+        assertEquals("0123", step.patternStitches)
+        assertEquals("0000", step.patternColors)
+    }
+
+    @Test
+    fun wrongLayerLengthNamesTheStep() = runBlocking {
+        val ids = project()
+        assertRefused(web.save(body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "000", "0000")) }), ids)
+    }
+
+    @Test
+    fun oversizedGridNamesTheStep() = runBlocking {
+        val ids = project()
+        val cells = "0".repeat(51 * 2)
+        assertRefused(web.save(body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(51, 2, cells, cells)) }), ids)
     }
 
     @Test

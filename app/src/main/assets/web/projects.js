@@ -191,8 +191,7 @@ function sentGrid(s) {
   const fit = g => valid ? resizeGrid(g, rows, cols) : g;
   if (s.id === null) return fit(s.grid);
   if (!s.gridEdited) return null;
-  const g = fit(s.grid);
-  return s.loadedGrid && sameCells(g, fit(s.loadedGrid)) ? null : g;
+  return valid ? gridToSend(s.grid, s.loadedGrid, rows, cols) : gridToSend(s.grid, s.loadedGrid);
 }
 
 const projectBody = e => ({
@@ -696,6 +695,10 @@ function stepFields(p, s, marks, update) {
             s.patternRows = String(shown.rows);
             s.patternColumns = String(shown.cols);
             renderEditor(k + 'gridEdit');
+            // The grid keeps the focus, so the undo keys go on working.
+            const grid = document.querySelector('[data-f="' + k + 'gridEdit"]');
+            const paint = grid && grid.closest('.egrid').querySelector('.gpaint');
+            if (paint) paint.focus({ preventScroll: true });
           }
         }
       });
@@ -736,14 +739,7 @@ function stepFields(p, s, marks, update) {
 }
 
 // The yarn colors the phone has a shade for, loaded once per page.
-let yarnColorList = null;
-function yarnColors() {
-  if (!yarnColorList) {
-    yarnColorList = call('/api/colors').then(data => data ? data.colors : []);
-    yarnColorList.catch(() => { yarnColorList = null; });
-  }
-  return yarnColorList;
-}
+const yarnColors = loadOnce(() => call('/api/colors').then(data => data && data.colors));
 
 // A grid file's text as the phone reads it, or null when it is not a valid grid.
 async function importGrid(textValue) {

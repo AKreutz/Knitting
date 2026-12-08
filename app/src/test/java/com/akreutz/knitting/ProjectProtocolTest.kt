@@ -146,16 +146,15 @@ class ProjectProtocolTest {
     }
 
     @Test
-    fun rejectsGridsOutsideTheSizeLimit() {
+    fun readsGridsOfAnySizeForTheServerToCheck() {
         fun body(rows: Long, cols: Long, cells: String) =
             """{"name":"P","description":"","parts":[{"name":"","count":1,"steps":[{"name":"s","type":"Pattern",""" +
                 """"grid":null},{"id":null,"name":"s","type":"Pattern","grid":{"rows":$rows,"cols":$cols,""" +
                 """"stitches":"$cells","colors":"$cells"}}]}]}"""
-        assertEquals(1, ProjectProtocol.parseSave(body(1, 1, "0"))!!.parts[0].steps[1].grid!!.rows)
-        assertNull(ProjectProtocol.parseSave(body(51, 1, "0".repeat(51))))
-        assertNull(ProjectProtocol.parseSave(body(1, 51, "0".repeat(51))))
-        assertNull(ProjectProtocol.parseSave(body(0, 1, "")))
-        // 65536 * 65536 overflows an Int to 0, which an empty layer would match.
-        assertNull(ProjectProtocol.parseSave(body(65536, 65536, "")))
+        // The grid is read as sent, so the server can name the step whose grid it refuses (GridRules.hasValidCells).
+        fun grid(rows: Long, cols: Long, cells: String) = ProjectProtocol.parseSave(body(rows, cols, cells))!!.parts[0].steps[1].grid!!
+        assertEquals(1, grid(1, 1, "0").rows)
+        assertEquals(51, grid(51, 1, "0".repeat(51)).rows)
+        assertEquals("000", grid(2, 2, "000").stitches)
     }
 }

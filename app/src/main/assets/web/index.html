@@ -409,7 +409,6 @@ function stitchIcon(v) {
 function patternGrid(step) {
   const rows = step.rows, cols = step.cols, C = 40, gutter = 8 * String(rows).length + 12, labelH = 18;
   // The fixed colors, followed by the ones added in the app.
-  // The fixed colors, followed by the ones added in the app.
   let palette = PALETTE.concat(step.customColors || []);
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];

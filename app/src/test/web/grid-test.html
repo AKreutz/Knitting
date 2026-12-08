@@ -75,14 +75,6 @@ check('paintedCount', () => {
   eq('both in one cell', paintedCount(grid(1, 1, '1', '1')), 1);
 });
 
-check('withoutUnusedColors', () => {
-  const g = withoutUnusedColors(grid(1, 3, '000', '150', ['a', 'b']));
-  eq('names', g.colorNames, ['b']);
-  eq('colors', g.colors, '140');
-  const kept = withoutUnusedColors(grid(1, 2, '00', '45', ['a', 'b']));
-  eq('kept', [kept.colors, kept.colorNames], ['45', ['a', 'b']]);
-});
-
 check('GridHistory', () => {
   const a = grid(1, 1, '0'), b = grid(1, 1, '1'), c = grid(1, 1, '2'), d = grid(1, 1, '4');
   const h = new GridHistory(a);
@@ -102,8 +94,132 @@ check('GridHistory', () => {
   eq('reset', [h.canUndo, h.canRedo, h.current.stitches], [false, false, '2']);
 });
 
-document.getElementById('out').textContent = failures.join('\n') || 'All ' + count + ' passed.';
-document.title = failures.length ? 'FAIL ' + failures.length + '/' + count : 'PASS ' + count;
+check('gridToSend', () => {
+  const loaded = grid(2, 2, '0001');
+  eq('unchanged', gridToSend(grid(2, 2, '0001'), loaded, 2, 2), null);
+  eq('changed', gridToSend(grid(2, 2, '0011'), loaded, 2, 2).stitches, '0011');
+  eq('fitted before comparing', gridToSend(grid(3, 3, '000000001'), loaded, 2, 2), null);
+  eq('no stored grid, nothing painted', gridToSend(grid(2, 2, '0000'), null, 2, 2), null);
+  eq('no stored grid, painted', gridToSend(grid(2, 2, '0100'), null, 2, 2).stitches, '0100');
+  eq('no stored grid, a color added', gridToSend(grid(1, 1, '0', '0', ['navy']), null, 1, 1).colorNames, ['navy']);
+});
+
+async function checkAsync(name, fn) {
+  try { await fn(); } catch (err) { count++; failures.push(name + ': threw ' + err); }
+}
+
+// ---- The editor, with stand-ins for what index.html draws ----
+const PALETTE = [null, '#B5493B', '#E0A526', '#6E8B5B'];
+const el = (tag, className, text) => {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const svgEl = (tag, attrs) => {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+  return e;
+};
+const stitchIcon = () => svgEl('svg');
+function patternGrid(g) {
+  const wrap = el('div', 'gridwrap'), svg = svgEl('svg', { viewBox: '0 0 ' + (20 + g.cols * 40) + ' ' + (g.rows * 40 + 18) });
+  svg.dataset.gutter = 20;
+  svg.dataset.cell = 40;
+  wrap.append(svg);
+  wrap.update = () => {};
+  return wrap;
+}
+const box = el('div');
+document.body.append(box);
+const colorList = [{ name: 'navy', shade: '#2c3e57' }];
+function mount(start, ui) {
+  box.replaceChildren();
+  const seen = [];
+  mountGridEditor(box, start, {
+    ui, source: start, onChange: g => seen.push(g), colors: () => Promise.resolve(colorList),
+    importText: () => Promise.resolve(null), copySources: () => []
+  });
+  return seen;
+}
+const q = sel => box.querySelector(sel);
+const ctrl = (target, key) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
+async function addColor(name) {
+  q('[data-g=colorName]').value = name;
+  q('form.gadd').requestSubmit();
+  await new Promise(r => setTimeout(r, 0));
+}
+
+async function editorTests() {
+  await checkAsync('adding a color is one undo step, and undo back to the start gives the source', async () => {
+    const source = grid(2, 2, '1000'), ui = {};
+    const seen = mount(source, ui);
+    await addColor('Navy');
+    eq('added', ui.history.current.colorNames, ['Navy']);
+    q('[data-g=undo]').click();
+    eq('back to the source', seen[seen.length - 1] === source, true);
+  });
+  await checkAsync('focus stays in the color name after adding', async () => {
+    mount(grid(1, 1, '0'), {});
+    q('[data-g=colorName]').focus();
+    await addColor('navy');
+    eq('focused', document.activeElement === q('[data-g=colorName]'), true);
+  });
+  await checkAsync('the undo keys in the color name field leave the grid alone', async () => {
+    const ui = {};
+    mount(grid(1, 1, '0'), ui);
+    await addColor('navy');
+    ctrl(q('[data-g=colorName]'), 'z');
+    eq('not undone', ui.history.canUndo, true);
+    ctrl(q('.gpaint'), 'z');
+    eq('undone from the grid', ui.history.canUndo, false);
+  });
+  await checkAsync('the color suggestions wait for a list', async () => {
+    box.replaceChildren();
+    const list = () => document.getElementById('yarnColorNames');
+    if (list()) list().remove();
+    const options = { ui: {}, onChange: () => {}, importText: () => Promise.resolve(null), copySources: () => [] };
+    mountGridEditor(box, grid(1, 1, '0'), Object.assign({}, options, { colors: () => Promise.resolve([]) }));
+    await new Promise(r => setTimeout(r, 0));
+    eq('none from an empty list', !!list(), false);
+    box.replaceChildren();
+    mountGridEditor(box, grid(1, 1, '0'), Object.assign({}, options, { ui: {}, colors: () => Promise.resolve(colorList) }));
+    await new Promise(r => setTimeout(r, 0));
+    eq('names', list() && [...list().options].map(o => o.value), ['navy']);
+  });
+  await checkAsync('a grid of another size starts a new history', async () => {
+    const ui = {};
+    mount(grid(2, 2, '0000'), ui);
+    await addColor('navy');
+    mount(grid(1, 2, '00'), ui);
+    eq('fresh', [ui.history.canUndo, ui.history.current.rows], [false, 1]);
+  });
+}
+
+async function cacheTests() {
+  await checkAsync('loadOnce keeps a list but not a missing one', async () => {
+    let calls = 0, answer = null;
+    const load = loadOnce(() => { calls++; return Promise.resolve(answer); });
+    eq('missing', await load(), []);
+    answer = ['a'];
+    eq('loaded again', await load(), ['a']);
+    answer = ['b'];
+    eq('kept', [await load(), calls], [['a'], 2]);
+    let fail = true;
+    const flaky = loadOnce(() => fail ? Promise.reject(new Error('x')) : Promise.resolve(['c']));
+    eq('failed', await flaky(), []);
+    fail = false;
+    eq('tried again', await flaky(), ['c']);
+  });
+}
+
+(async () => {
+  await checkAsync('editor', editorTests);
+  await checkAsync('cache', cacheTests);
+  document.getElementById('out').textContent = failures.join('\n') || 'All ' + count + ' passed.';
+  document.title = failures.length ? 'FAIL ' + failures.length + '/' + count : 'PASS ' + count;
+})();
 </script>
 </body>
 </html>
