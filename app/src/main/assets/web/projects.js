@@ -684,8 +684,20 @@ function stepFields(p, s, marks, update) {
       const rows = int(s.patternRows), cols = int(s.patternColumns);
       // The grid as last painted, fitted to the fields; a new history starts when the size changed.
       mountGridEditor(gridBox, s.grid ? resizeGrid(s.grid, rows, cols) : emptyGrid(rows, cols), {
-        ui: s.gridUi, source: s.grid, label: TP.grid,
-        onChange: grid => { s.grid = grid; s.gridEdited = true; edited(); }
+        ui: s.gridUi, source: s.grid, label: TP.grid, colors: yarnColors, importText: importGrid,
+        copySources: () => copySources(s),
+        onChange: grid => {
+          s.grid = grid;
+          s.gridEdited = true;
+          edited();
+          // A copied or imported grid brings its size, and undoing it takes it back: the fields follow the history.
+          const shown = s.gridUi.history.current;
+          if (shown.rows !== int(s.patternRows) || shown.cols !== int(s.patternColumns)) {
+            s.patternRows = String(shown.rows);
+            s.patternColumns = String(shown.cols);
+            renderEditor(k + 'gridEdit');
+          }
+        }
       });
     } else gridBox.append(patternGrid(g));
     const buttons = el('div', 'gbtns');
@@ -720,6 +732,37 @@ function stepFields(p, s, marks, update) {
     }
   });
   return box;
+}
+
+// The yarn colors the phone has a shade for, loaded once per page.
+let yarnColorList = null;
+function yarnColors() {
+  if (!yarnColorList) {
+    yarnColorList = call('/api/colors').then(data => data ? data.colors : []);
+    yarnColorList.catch(() => { yarnColorList = null; });
+  }
+  return yarnColorList;
+}
+
+// A grid file's text as the phone reads it, or null when it is not a valid grid.
+async function importGrid(textValue) {
+  return call('/api/grid/import', {
+    method: 'POST', body: textValue, headers: { 'X-Pin': pin || '', 'Content-Type': 'text/plain; charset=utf-8' }
+  });
+}
+
+// The grids a step's grid can be copied from: the other pattern steps of the project with a valid size and painted
+// cells, as they are on the page now, fitted to their fields.
+function copySources(target) {
+  const sources = [];
+  ed.parts.forEach((p, i) => p.steps.forEach(s => {
+    if (s === target || s.type !== 'Pattern' || !s.grid || !shownGrid(s)) return;
+    const grid = resizeGrid(s.grid, int(s.patternRows), int(s.patternColumns));
+    if (!paintedCount(grid)) return;
+    const name = s.name.trim() || ' ';
+    sources.push({ label: ed.showParts && ed.parts.length > 1 ? partLabel(p, i) + ' · ' + name : name, grid });
+  }));
+  return sources;
 }
 
 // Locks everything but the save bar while a save runs, so nothing typed then is lost when the saved project comes back.

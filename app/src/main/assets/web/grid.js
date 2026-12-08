@@ -13,6 +13,9 @@ const GRID_CONST = {
   FIRST_CUSTOM_COLOR: 4, MAX_CUSTOM_COLORS: 32
 };
 
+// The largest grid file the phone reads, as MAX_IMPORT_BODY on the phone.
+const GRID_MAX_IMPORT = 65536;
+
 const digitOf = ch => parseInt(ch, 36);
 const charOf = value => value.toString(36).toUpperCase();
 
@@ -126,12 +129,20 @@ class GridHistory {
 const TG = document.documentElement.lang === 'de' ? {
   edit: 'Bearbeiten', done: 'Fertig', layer: 'Ebene', stitches: 'Maschen', colors: 'Farben',
   undo: 'Rückgängig', redo: 'Wiederholen', noColor: 'Keine Farbe', color: n => 'Farbe ' + n,
+  addColor: 'Farbe hinzufügen', colorName: 'Farbe', colorHint: 'Zum Beispiel „marine“ oder „hellgrün“',
+  add: 'Hinzufügen', unknownColor: 'Diese Farbe ist nicht bekannt',
+  copyFrom: 'Raster kopieren von…', importFile: 'Aus Datei importieren…', importFailed: 'Das ist keine gültige Rasterdatei',
+  replace: 'Raster ersetzen? Die ausgefüllten Felder werden überschrieben.',
   stitchNames: ['Rechts', 'Links', 'Nach links kreuzen', 'Nach rechts kreuzen', 'Umschlag',
     'Abheben, abheben, rechts zusammenstricken', 'Zwei rechts zusammenstricken', 'Keine Masche',
     'Zunahme nach links (M1L)', 'Zunahme nach rechts (M1R)', 'Rechts verschränkt', 'Links verschränkt', 'Spezial']
 } : {
   edit: 'Edit', done: 'Done', layer: 'Layer', stitches: 'Stitches', colors: 'Colors',
   undo: 'Undo', redo: 'Redo', noColor: 'No color', color: n => 'Color ' + n,
+  addColor: 'Add color', colorName: 'Color', colorHint: 'For example “navy” or “light green”',
+  add: 'Add', unknownColor: "This color isn't known",
+  copyFrom: 'Copy grid from…', importFile: 'Import from file…', importFailed: "That file isn't a valid grid",
+  replace: 'Replace grid? The painted cells will be overwritten.',
   stitchNames: ['Knit', 'Purl', 'Cross left', 'Cross right', 'Yarn over', 'SSK (slip, slip, knit)',
     'K2tog (knit two together)', 'No stitch', 'M1L (make one left)', 'M1R (make one right)',
     'K tbl (knit through back loop)', 'P tbl (purl through back loop)', 'Special']
@@ -150,7 +161,12 @@ const emptyGrid = (rows, cols) =>
  * survive the page drawing the editor again: { history, base, layer, tool }. options.onChange(grid) gets every change:
  * the grid as painted, or, undone back to where the history starts, options.source, the grid the step had then at its own
  * size (so undoing everything also brings back cells a smaller size only hid). A grid of another size than the history's
- * starts a new history. Returns { setGrid(grid), destroy() }.
+ * starts a new history; a grid of another size from the history itself (a copy, an import, or undoing one) reaches
+ * onChange like any other, and the caller sets its size fields to it.
+ *
+ * The phone answers what only it knows through three more options: colors() resolves to the yarn colors it has a shade
+ * for, [{ name, shade }] with lower-case names; importText(text) resolves to the grid read from a file, or null; and
+ * copySources() lists the grids this one can be copied from, [{ label, grid }]. Returns { setGrid(grid), destroy() }.
  */
 function mountGridEditor(box, grid, options) {
   const ui = options.ui;
@@ -167,7 +183,10 @@ function mountGridEditor(box, grid, options) {
   paint.tabIndex = 0;
   paint.setAttribute('role', 'application');
   paint.setAttribute('aria-label', options.label || '');
-  root.append(tools, paint);
+  const actions = el('div', 'gtools gactions');
+  const message = el('p', 'gmsg');
+  message.setAttribute('role', 'alert');
+  root.append(tools, actions, message, paint);
   box.append(root);
   let shown = ui.history.current, stroke = null, frame = 0, view = null;
 
@@ -188,9 +207,21 @@ function mountGridEditor(box, grid, options) {
   };
   const changed = () => {
     const h = ui.history;
+    say('');
     options.onChange(h.canUndo ? h.current : ui.base);
     renderTools();
+    if (actions.isConnected) renderActions();
   };
+  const say = text => { message.textContent = text; };
+
+  // A whole new grid as one undo step: a copy, an import or an added color.
+  function replaceWith(g) {
+    ui.history.push(g);
+    schedule(g, true);
+    changed();
+  }
+  // Copying and importing ask first before they overwrite painted cells, as on the phone.
+  const mayReplace = () => paintedCount(ui.history.current) === 0 || confirm(TG.replace);
 
   // The cell under the pointer as [row, col]; outside the grid null, or with clamp the nearest cell.
   function cellAt(e, clamp) {
@@ -335,7 +366,95 @@ function mountGridEditor(box, grid, options) {
     }
   }
 
+  function renderActions() {
+    actions.replaceChildren();
+    // Add color: a name the phone has a shade for, suggested while typing.
+    const g = ui.history.current;
+    const form = el('form', 'gadd');
+    const input = el('input');
+    input.type = 'text';
+    input.placeholder = TG.colorHint;
+    input.setAttribute('aria-label', TG.colorName);
+    input.setAttribute('list', 'yarnColorNames');
+    input.dataset.g = 'colorName';
+    const full = (g.colorNames || []).length >= GRID_CONST.MAX_CUSTOM_COLORS;
+    const add = el('button', 'tbtn', TG.addColor);
+    add.type = 'submit';
+    add.dataset.g = 'addColor';
+    input.disabled = add.disabled = full;
+    form.append(input, add);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const typed = input.value.trim();
+      if (!typed) return;
+      const key = typed.toLowerCase().replace(/\s+/g, ' ');
+      const known = (await options.colors()).find(c => c.name === key);
+      if (!known) { say(TG.unknownColor); input.focus(); return; }
+      const now = ui.history.current;
+      if ((now.colorNames || []).length >= GRID_CONST.MAX_CUSTOM_COLORS) return;
+      const names = (now.colorNames || []).concat(typed);
+      replaceWith(Object.assign({}, now, { colorNames: names, customColors: (now.customColors || []).concat(known.shade) }));
+      // The new color is the one to paint with.
+      ui.layer = 'colors';
+      ui.tool.colors = GRID_CONST.FIRST_CUSTOM_COLOR + names.length - 1;
+      renderTools();
+      input.value = '';
+    };
+    options.colors().then(list => {
+      if (document.getElementById('yarnColorNames')) return;
+      const datalist = el('datalist');
+      datalist.id = 'yarnColorNames';
+      for (const c of list) datalist.append(new Option(c.name));
+      document.body.append(datalist);
+    }, () => {});
+
+    // Copy grid from another pattern step, size and added colors included. The other steps change while this editor is
+    // open, so the list is made again whenever it is about to open, and the grid is taken as it is when picked.
+    const copy = el('select', 'gcopy');
+    copy.setAttribute('aria-label', TG.copyFrom);
+    copy.dataset.g = 'copyFrom';
+    let sources = [];
+    const fill = () => {
+      sources = options.copySources();
+      copy.replaceChildren(new Option(TG.copyFrom, ''));
+      sources.forEach((source, i) => copy.append(new Option(source.label, String(i))));
+    };
+    fill();
+    copy.addEventListener('focus', fill);
+    copy.addEventListener('mousedown', fill);
+    copy.onchange = () => {
+      const i = Number(copy.value), picked = sources[i], now = options.copySources()[i];
+      copy.value = '';
+      if (!picked || !now || now.label !== picked.label || !mayReplace()) return;
+      replaceWith(Object.assign({}, now.grid));
+    };
+
+    // Import from a file in the app's format, read by the phone.
+    const file = el('input');
+    file.type = 'file';
+    file.accept = '.txt,text/plain';
+    file.hidden = true;
+    const pickFile = el('button', 'tbtn', TG.importFile);
+    pickFile.type = 'button';
+    pickFile.dataset.g = 'importFile';
+    pickFile.onclick = () => file.click();
+    file.onchange = async () => {
+      const chosen = file.files[0];
+      file.value = '';
+      if (!chosen) return;
+      let read = null;
+      try {
+        if (chosen.size <= GRID_MAX_IMPORT) read = await options.importText(await chosen.text());
+      } catch (e) { read = null; }
+      if (!read) { say(TG.importFailed); return; }
+      if (!mayReplace()) return;
+      replaceWith({ rows: read.rows, cols: read.cols, stitches: read.stitches, colors: read.colors, colorNames: [], customColors: [] });
+    };
+    actions.append(form, copy, pickFile, file);
+  }
+
   renderTools();
+  renderActions();
   draw(ui.history.current);
   return {
     setGrid(g) {
