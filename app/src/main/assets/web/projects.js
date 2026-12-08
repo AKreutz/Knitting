@@ -1,14 +1,70 @@
-// The Projects view and the switch between the views of the page; the editor is added to openEditor later.
+// The Projects view, the project editor and the switch between the views of the page.
 const TP = de ? {
-  counter: 'In Arbeit', projects: 'Projekte', newProject: 'Neues Projekt',
+  counter: 'In Arbeit', projects: 'Projekte', newProject: 'Neues Projekt', editProject: 'Projekt bearbeiten',
   empty: 'Noch keine Projekte. Beginne mit Neues Projekt.',
   status: { Created: 'Erstellt', InProgress: 'In Arbeit', Finished: 'Fertig' },
-  size: (parts, steps) => parts + ' Teile · ' + steps + ' Schritte'
+  size: (parts, steps) => parts + ' Teile · ' + steps + ' Schritte',
+  name: 'Name', description: 'Beschreibung (optional)', nameRequired: 'Das Projekt braucht einen Namen',
+  parts: 'Teile', steps: 'Schritte',
+  partName: 'Name des Teils', partNameRequired: 'Jedes Teil braucht einen Namen', unnamedPart: 'Unbenanntes Teil',
+  partCount: n => n + '× gestrickt', fewer: 'Seltener stricken', more: 'Öfter stricken',
+  partUp: 'Teil nach oben', partDown: 'Teil nach unten', removePart: 'Teil entfernen',
+  removePartAsk: 'Dieses Teil und seine Schritte entfernen?',
+  addPart: 'Teil hinzufügen', divide: 'In Teile aufteilen', addStep: 'Schritt hinzufügen',
+  copySteps: 'Schritte aus anderem Projekt kopieren', copyTitle: 'Schritte kopieren', copy: 'Kopieren',
+  noSources: 'Kein anderes Projekt hat Schritte zum Kopieren.', loading: 'Wird geladen…',
+  stepUp: 'Schritt nach oben', stepDown: 'Schritt nach unten', removeStep: 'Schritt entfernen',
+  moveTo: 'Verschieben nach…', stepInvalid: 'Felder fehlen oder sind ungültig',
+  defaultStep: n => 'Schritt ' + n,
+  stepName: 'Schrittname', type: 'Typ', color: 'Farbe (optional)',
+  rows: 'Reihen', cols: 'Spalten', sizeHint: 'Bis zu 50 × 50',
+  incCount: 'Anzahl der Zunahmen', decCount: 'Anzahl der Abnahmen', interval: 'Jede n-te Runde (optional)',
+  incPattern: 'Zunahmemuster (optional)', decPattern: 'Abnahmemuster (optional)',
+  stitchCount: 'Maschenzahl', method: 'Methode (optional)', needle: 'Nadelstärke (optional)',
+  stepDescription: 'Beschreibung (optional)', rowPattern: 'Muster',
+  trackCm: 'Länge in Zentimetern verfolgen', targetCm: 'Ziel-Länge (cm)', repeats: 'Wiederholungen', targetRows: 'Ziel-Reihen',
+  grid: 'Musterraster', gridInApp: 'Das Raster wird in der App ausgefüllt.',
+  gridNeedsSize: 'Gib Reihen und Spalten ein, um das Raster zu sehen.',
+  gridLoss: 'Dadurch wird das Mustergitter entfernt.',
+  save: 'Speichern', cancel: 'Abbrechen', saving: 'Wird gespeichert…', saved: 'Gespeichert.', reload: 'Neu laden',
+  discard: 'Änderungen verwerfen?',
+  changed: 'Dieses Projekt wurde auf dem Handy geändert. Lade es neu, um die Änderungen zu sehen; deine Änderungen hier gehen verloren.',
+  gone: 'Dieses Projekt wurde auf dem Handy gelöscht.',
+  checkStep: 'Prüfe die Felder dieses Schritts.', checkFields: 'Prüfe die markierten Felder.',
+  tooLarge: 'Dieses Projekt ist zu groß zum Speichern.'
 } : {
-  counter: 'In progress', projects: 'Projects', newProject: 'New project',
+  counter: 'In progress', projects: 'Projects', newProject: 'New project', editProject: 'Edit project',
   empty: 'No projects yet. Start with New project.',
   status: { Created: 'Created', InProgress: 'In progress', Finished: 'Finished' },
-  size: (parts, steps) => parts + ' parts · ' + steps + ' steps'
+  size: (parts, steps) => parts + ' parts · ' + steps + ' steps',
+  name: 'Name', description: 'Description (optional)', nameRequired: 'The project needs a name',
+  parts: 'Parts', steps: 'Steps',
+  partName: 'Part name', partNameRequired: 'Each part needs a name', unnamedPart: 'Unnamed part',
+  partCount: n => 'Knitted ' + n + '×', fewer: 'Knit it fewer times', more: 'Knit it more times',
+  partUp: 'Move part up', partDown: 'Move part down', removePart: 'Remove part',
+  removePartAsk: 'Remove this part and its steps?',
+  addPart: 'Add part', divide: 'Divide into parts', addStep: 'Add step',
+  copySteps: 'Copy steps from another project', copyTitle: 'Copy steps', copy: 'Copy',
+  noSources: 'No other project has steps to copy.', loading: 'Loading…',
+  stepUp: 'Move step up', stepDown: 'Move step down', removeStep: 'Remove step',
+  moveTo: 'Move to…', stepInvalid: 'Fields are missing or invalid',
+  defaultStep: n => 'Step ' + n,
+  stepName: 'Step name', type: 'Type', color: 'Color (optional)',
+  rows: 'Rows', cols: 'Columns', sizeHint: 'Up to 50 × 50',
+  incCount: 'Number of increases', decCount: 'Number of decreases', interval: 'Every n-th round (optional)',
+  incPattern: 'Increase pattern (optional)', decPattern: 'Decrease pattern (optional)',
+  stitchCount: 'Stitch count', method: 'Method (optional)', needle: 'Needle size (optional)',
+  stepDescription: 'Description (optional)', rowPattern: 'Pattern',
+  trackCm: 'Track length in centimeters', targetCm: 'Target length (cm)', repeats: 'Repeats', targetRows: 'Target rows',
+  grid: 'Pattern grid', gridInApp: 'The grid is painted in the app.',
+  gridNeedsSize: 'Enter the rows and columns to see the grid.',
+  gridLoss: 'This removes the pattern grid.',
+  save: 'Save', cancel: 'Cancel', saving: 'Saving…', saved: 'Saved.', reload: 'Reload',
+  discard: 'Discard your changes?',
+  changed: 'This project was changed on the phone. Reload it to see the changes; your edits here are lost.',
+  gone: 'This project was deleted on the phone.',
+  checkStep: "Check this step's fields.", checkFields: 'Check the marked fields.',
+  tooLarge: 'This project is too large to save.'
 };
 
 $('navCounter').textContent = TP.counter;
@@ -20,6 +76,7 @@ function setNav(current) {
 }
 
 function showCounter() {
+  leaveEditor();
   view = 'counter';
   setNav('counter');
   $('title').textContent = T.title;
@@ -28,21 +85,27 @@ function showCounter() {
   refresh('/api/state');
 }
 
+// Numbers the list loads, so an answer that arrives after a newer load started is dropped.
+let listLoads = 0;
+
 async function showProjects() {
+  leaveEditor();
   view = 'projects';
   setNav('projects');
   $('title').textContent = TP.projects;
   const content = $('content');
   content.replaceChildren();
+  show('');
+  const load = ++listLoads;
   let data;
   try {
     data = await call('/api/projects');
   } catch (e) {
-    if (view === 'projects') show(T.offline);
+    if (view === 'projects' && load === listLoads) show(T.offline);
     return;
   }
   // The PIN form is shown, or the user moved on while the list loaded.
-  if (!data || view !== 'projects') return;
+  if (!data || view !== 'projects' || load !== listLoads) return;
   show('');
   const list = el('div');
   const add = el('button', 'newbtn', TP.newProject);
@@ -63,15 +126,778 @@ async function showProjects() {
   content.replaceChildren(list);
 }
 
-// Entry point for the editor (filled in later): id is a project's id, or null for a new project.
-function openEditor(id) {
-  view = 'editor';
-  setNav(null);
-  $('title').textContent = TP.newProject;
-  $('content').replaceChildren();
-  show('');
+// ---- The editor ----
+// The project being edited: its fields as the inputs hold them, plus what the view needs (open steps, messages).
+let ed = null;
+let editorLoads = 0;
+let nextKey = 1;
+const STEP_TYPES = ['CastOn', 'Increases', 'Decreases', 'PlainRows', 'Pattern', 'Special'];
+const ROW_PATTERNS = ['AllKnit', 'AllPurl', 'Ribbing1x1', 'Ribbing2x2'];
+const MAX_PATTERN_SIZE = 50, MAX_PART_COUNT = 9;
+
+const text = v => v === null || v === undefined ? '' : String(v);
+// A whole number as the app's number fields take it (digits only), or null.
+const int = t => /^\d+$/.test(t) ? Number(t) : null;
+// Millimeters as the centimeter text the app edits ("2.5"), and back; the text keeps a dot inside the page.
+const mmText = mm => mm % 10 === 0 ? String(mm / 10) : Math.floor(mm / 10) + '.' + (mm % 10);
+function textMm(t) {
+  if (!/^\d*(\.\d*)?$/.test(t) || !/\d/.test(t)) return null;
+  const [whole, fraction = ''] = t.split('.');
+  return Number(whole || 0) * 10 + Number(fraction[0] || 0);
+}
+const cmShown = t => t.replace('.', T.decimal);
+
+// A step as the form edits it; a step of the server's JSON, or a new one without an id.
+function formStep(s) {
+  return {
+    k: nextKey++, id: s.id ?? null, name: s.name || '', type: s.type || 'PlainRows', color: text(s.color),
+    targetRows: text(s.targetRows), stitchCount: text(s.stitchCount), method: text(s.method), needleSize: text(s.needleSize),
+    description: text(s.description), shapingCount: text(s.shapingCount), pattern: text(s.pattern),
+    shapingInterval: text(s.shapingInterval), rowPattern: s.rowPattern || 'AllKnit',
+    patternRows: text(s.patternRows), patternColumns: text(s.patternColumns),
+    // Like the app's form: one repeat to start with.
+    patternRepeats: s.patternRepeats == null ? '1' : String(s.patternRepeats),
+    trackInCm: !!s.trackInCm, cm: s.targetMm ? mmText(s.targetMm) : '',
+    // The grid as loaded; only shown here, and only sent for a step copied from another project.
+    grid: s.grid || null
+  };
 }
 
+const formPart = p => ({ k: nextKey++, id: p.id ?? null, name: p.name || '', count: p.count || 1, steps: (p.steps || []).map(formStep) });
+
+function stepBody(s) {
+  const body = {
+    id: s.id, name: s.name, type: s.type, color: s.color, targetRows: int(s.targetRows), stitchCount: int(s.stitchCount),
+    method: s.method, needleSize: s.needleSize, description: s.description, shapingCount: int(s.shapingCount),
+    pattern: s.pattern, shapingInterval: int(s.shapingInterval), rowPattern: s.rowPattern,
+    patternRows: int(s.patternRows), patternColumns: int(s.patternColumns), patternRepeats: int(s.patternRepeats),
+    trackInCm: s.trackInCm, targetMm: textMm(s.cm)
+  };
+  if (s.id === null && s.grid) {
+    const g = s.grid;
+    body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [] };
+  }
+  return body;
+}
+
+const projectBody = e => ({
+  id: e.id, revision: e.revision, name: e.name, description: e.description,
+  parts: e.parts.map(p => ({ id: p.id, name: e.showParts ? p.name : '', count: p.count, steps: p.steps.map(stepBody) }))
+});
+
+const isDirty = () => !!ed && !ed.discarded && JSON.stringify(projectBody(ed)) !== ed.base;
+
+// The editor's state for a project of the server, or for a new one when data is null.
+function editorState(data, hash) {
+  const parts = data ? data.parts.map(formPart) : [];
+  if (!parts.length) parts.push(formPart({}));
+  const onePiece = parts.length === 1 && !parts[0].name.trim() && parts[0].count === 1;
+  const state = {
+    hash, id: data ? data.id : null, revision: data ? data.revision : null,
+    name: data ? data.name : '', description: data ? data.description || '' : '', parts,
+    showParts: !onePiece, open: new Set(), marked: null, nameTouched: !!data,
+    msg: null, saving: false, retry: false, copy: null, discarded: false
+  };
+  state.base = JSON.stringify(projectBody(state));
+  return state;
+}
+
+// What the phone's form would refuse, as the names of the fields to mark; the server checks the same.
+function stepErrors(s) {
+  const bad = [];
+  if (!s.name.trim()) bad.push('name');
+  const positive = t => int(t) > 0;
+  const length = () => s.trackInCm ? textMm(s.cm) > 0 : null;
+  switch (s.type) {
+    case 'Pattern': {
+      const size = t => int(t) >= 1 && int(t) <= MAX_PATTERN_SIZE;
+      if (!size(s.patternRows)) bad.push('patternRows');
+      if (!size(s.patternColumns)) bad.push('patternColumns');
+      if (s.trackInCm ? !length() : !positive(s.patternRepeats)) bad.push(s.trackInCm ? 'cm' : 'patternRepeats');
+      break;
+    }
+    case 'Increases': case 'Decreases': if (!positive(s.shapingCount)) bad.push('shapingCount'); break;
+    case 'CastOn': if (!positive(s.stitchCount)) bad.push('stitchCount'); break;
+    case 'Special': break;
+    default: if (s.trackInCm ? !length() : !positive(s.targetRows)) bad.push(s.trackInCm ? 'cm' : 'targetRows');
+  }
+  return bad;
+}
+
+const partNameMissing = p => ed.showParts && ed.parts.length > 1 && !p.name.trim();
+
+// The step's amount and details in one line, like the counter page's detailLine.
+function stepSummary(s) {
+  const details = [];
+  const mm = textMm(s.cm), cm = mm > 0 ? cmShown(mmText(mm)) + ' ' + T.cm : null;
+  const amount = (value, unit) => int(value) > 0 ? value + ' ' + unit : null;
+  if (s.type === 'CastOn') details.push(amount(s.stitchCount, T.units.CastOn), s.method.trim(), s.needleSize.trim());
+  else if (s.type === 'Increases' || s.type === 'Decreases') {
+    details.push(amount(s.shapingCount, T.units[s.type]), int(s.shapingInterval) >= 2 ? T.everyValue(int(s.shapingInterval)) : null, s.pattern.trim());
+  } else if (s.type === 'PlainRows') details.push(s.trackInCm ? cm : amount(s.targetRows, T.units.PlainRows));
+  else if (s.type === 'Pattern') {
+    details.push(s.patternRows && s.patternColumns ? s.patternRows + ' × ' + s.patternColumns : null,
+      s.trackInCm ? cm : amount(s.patternRepeats, T.units.Pattern));
+  } else details.push(s.description.trim().split('\n')[0]);
+  return [T.types[s.type], detailLine({
+    rowPattern: s.type === 'PlainRows' ? s.rowPattern : null, details: details.map(v => ({ v })), color: s.color.trim()
+  }, true)].filter(Boolean).join(' · ');
+}
+
+// The grid cut or extended from the bottom right to rows × cols, as the app resizes it.
+function resizeCells(cells, oldRows, oldCols, rows, cols) {
+  let out = '';
+  for (let r = 0; r < rows; r++) {
+    const from = r + oldRows - rows;
+    out += from < 0 ? '0'.repeat(cols) : cells.substring(from * oldCols, (from + 1) * oldCols).slice(-cols).padStart(cols, '0');
+  }
+  return out;
+}
+
+// What patternGrid draws for the step at its entered size, without finished rows; null while the size is not valid.
+function shownGrid(s) {
+  const rows = int(s.patternRows), cols = int(s.patternColumns);
+  if (!(rows >= 1 && rows <= MAX_PATTERN_SIZE && cols >= 1 && cols <= MAX_PATTERN_SIZE)) return null;
+  const g = s.grid;
+  if (!g) return { rows, cols, row: 0 };
+  return {
+    rows, cols, row: 0, customColors: g.customColors || [],
+    stitches: resizeCells(g.stitches, g.rows, g.cols, rows, cols), colors: resizeCells(g.colors, g.rows, g.cols, rows, cols)
+  };
+}
+
+const painted = g => !!g && /[^0]/.test(g.stitches + g.colors);
+
+function leaveEditor() {
+  ed = null;
+  document.body.classList.remove('editing');
+}
+
+// Entry point for the editor: id is a project's id, or null for a new project.
+async function openEditor(id) {
+  const hash = id === null ? '#new' : '#project/' + id;
+  if (view === 'editor' && ed && ed.hash === hash) {
+    // The PIN was entered again: keep the edits, and send the save the PIN form interrupted.
+    $('pinForm').hidden = true;
+    show('');
+    renderEditor();
+    if (ed.retry) saveProject();
+    return;
+  }
+  view = 'editor';
+  setNav(null);
+  document.body.classList.add('editing');
+  ed = null;
+  $('title').textContent = id === null ? TP.newProject : TP.editProject;
+  $('content').replaceChildren();
+  show('');
+  const load = ++editorLoads;
+  if (id === null) {
+    ed = editorState(null, hash);
+    renderEditor();
+    focusKey('name');
+    return;
+  }
+  let data;
+  try {
+    data = await call('/api/project?id=' + id);
+  } catch (e) {
+    if (view === 'editor' && load === editorLoads) show(e.message === '404' ? TP.gone : T.offline);
+    return;
+  }
+  if (!data || view !== 'editor' || load !== editorLoads) return;
+  ed = editorState(data, hash);
+  renderEditor();
+}
+
+function focusKey(key, selection) {
+  const e = document.querySelector('[data-f="' + key + '"]');
+  if (!e || e.disabled) return false;
+  e.focus();
+  if (selection) try { e.setSelectionRange(selection[0], selection[1]); } catch (err) {}
+  return true;
+}
+
+// Draws the whole editor again, keeping the focus on the element with the same key.
+function renderEditor(focus) {
+  if (!ed) return;
+  const active = document.activeElement;
+  const key = focus || (active && active.dataset ? active.dataset.f : null);
+  let selection = null;
+  if (!focus && key) try { if (typeof active.selectionStart === 'number') selection = [active.selectionStart, active.selectionEnd]; } catch (err) {}
+  const root = el('div', 'ed');
+  root.append(projectFields(), partsView(), saveBar());
+  $('content').replaceChildren(root);
+  if (key && !focusKey(key, selection)) {
+    // A button that got disabled, like moving the first step up: stay on its step or part.
+    const owner = /^([sp]\d+)-/.exec(key);
+    if (owner) focusKey(owner[1] + (owner[1][0] === 's' ? '-head' : '-name')) || focusKey(owner[1] + '-add');
+  }
+}
+
+function field(label, input, className) {
+  const wrap = el('label', 'fld' + (className ? ' ' + className : ''));
+  wrap.append(el('span', '', label), input);
+  return wrap;
+}
+
+function textInput(value, key, oninput, multiline) {
+  const input = el(multiline ? 'textarea' : 'input');
+  if (!multiline) input.type = 'text';
+  input.value = value;
+  input.dataset.f = key;
+  input.oninput = () => oninput(input);
+  return input;
+}
+
+const markBad = (input, bad) => {
+  input.classList.toggle('bad', bad);
+  if (bad) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+};
+
+function projectFields() {
+  const box = el('section', 'edhead');
+  const name = textInput(ed.name, 'name', input => {
+    ed.name = input.value;
+    ed.nameTouched = true;
+    markBad(input, !ed.name.trim());
+    edited();
+  });
+  name.autocomplete = 'off';
+  markBad(name, ed.nameTouched && !ed.name.trim());
+  const description = textInput(ed.description, 'description', input => { ed.description = input.value; edited(); }, true);
+  description.rows = 2;
+  box.append(field(TP.name, name), field(TP.description, description));
+  return box;
+}
+
+// The Material icons of the app's form buttons.
+const GLYPHS = {
+  up: 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+  down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+  close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  less: 'M19 13H5v-2h14v2z',
+  more: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
+};
+
+function iconButton(glyph, aria, key, onclick, disabled) {
+  const b = el('button', 'ibtn');
+  const svg = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.append(svgEl('path', { d: GLYPHS[glyph], fill: 'currentColor' }));
+  b.append(svg);
+  b.type = 'button';
+  b.setAttribute('aria-label', aria);
+  b.title = aria;
+  b.dataset.f = key;
+  b.disabled = !!disabled;
+  b.onclick = onclick;
+  return b;
+}
+
+function textButton(label, key, onclick, className) {
+  const b = el('button', 'tbtn' + (className ? ' ' + className : ''), label);
+  b.type = 'button';
+  b.dataset.f = key;
+  b.onclick = onclick;
+  return b;
+}
+
+const partLabel = (p, i) => p.name.trim() || TP.unnamedPart + ' ' + (i + 1);
+
+function partsView() {
+  const box = el('section', 'edparts');
+  box.append(el('h2', '', ed.showParts ? TP.parts : TP.steps));
+  const grid = el('div', 'eparts' + (ed.showParts ? ' split' : ''));
+  ed.parts.forEach((p, i) => grid.append(partView(p, i)));
+  box.append(grid);
+  if (ed.showParts) {
+    box.append(textButton('+ ' + TP.addPart, 'addPart', () => {
+      const part = formPart({});
+      ed.parts.push(part);
+      edited();
+      renderEditor('p' + part.k + '-name');
+    }));
+  } else {
+    box.append(textButton(TP.divide, 'divide', () => {
+      ed.showParts = true;
+      renderEditor('p' + ed.parts[0].k + '-name');
+    }));
+  }
+  return box;
+}
+
+function partView(p, i) {
+  const section = el('section', 'epart');
+  if (ed.showParts) {
+    const head = el('div', 'phead');
+    const name = textInput(p.name, 'p' + p.k + '-name', input => {
+      p.name = input.value;
+      edited();
+      // Every part's mark depends on the others only through their count, so only this one changes.
+      markBad(input, partNameMissing(p));
+      error.hidden = !partNameMissing(p);
+      for (const select of document.querySelectorAll('select.emove')) {
+        const option = [...select.options].find(o => o.value === String(p.k));
+        if (option) option.textContent = partLabel(p, i);
+      }
+    });
+    name.autocomplete = 'off';
+    markBad(name, partNameMissing(p));
+    const error = el('span', 'err', TP.partNameRequired);
+    error.hidden = !partNameMissing(p);
+    const nameField = field(TP.partName, name, 'pname');
+    nameField.append(error);
+    const count = el('div', 'pcount');
+    count.append(
+      iconButton('less', TP.fewer, 'p' + p.k + '-less', () => { p.count--; edited(); renderEditor(); }, p.count <= 1),
+      el('span', '', TP.partCount(p.count)),
+      iconButton('more', TP.more, 'p' + p.k + '-more', () => { p.count++; edited(); renderEditor(); }, p.count >= MAX_PART_COUNT));
+    const tools = el('div', 'ptools');
+    tools.append(
+      iconButton('up', TP.partUp, 'p' + p.k + '-up', () => { moveItem(ed.parts, i, i - 1); edited(); renderEditor(); }, i === 0),
+      iconButton('down', TP.partDown, 'p' + p.k + '-down', () => { moveItem(ed.parts, i, i + 1); edited(); renderEditor(); }, i === ed.parts.length - 1),
+      // The last part stays: every project has one to hold its steps.
+      iconButton('close', TP.removePart, 'p' + p.k + '-remove', () => {
+        if (p.steps.length && !confirm(TP.removePartAsk)) return;
+        ed.parts.splice(i, 1);
+        if (ed.copy && ed.copy.part === p.k) ed.copy = null;
+        edited();
+        const next = ed.parts[Math.min(i, ed.parts.length - 1)];
+        renderEditor('p' + next.k + '-name');
+      }, ed.parts.length <= 1));
+    head.append(nameField, count, tools);
+    section.append(head);
+  }
+  const list = el('div', 'esteps');
+  p.steps.forEach((s, j) => list.append(stepView(p, s, j)));
+  section.append(list);
+  const add = el('div', 'padd');
+  add.append(
+    textButton('+ ' + TP.addStep, 'p' + p.k + '-add', () => addStep(p, p.steps.length)),
+    textButton(TP.copySteps, 'p' + p.k + '-copy', () => openCopy(p)));
+  section.append(add);
+  if (ed.copy && ed.copy.part === p.k) section.append(copyPanel(p));
+  return section;
+}
+
+function moveItem(list, from, to) {
+  list.splice(to, 0, list.splice(from, 1)[0]);
+}
+
+// Adds a step at the index and opens it; the step it was added from by Enter closes, so the part stays easy to read.
+function addStep(p, at, from) {
+  const s = formStep({ name: TP.defaultStep(at + 1), type: 'PlainRows' });
+  if (from) ed.open.delete(from.k);
+  p.steps.splice(at, 0, s);
+  ed.open.add(s.k);
+  edited();
+  renderEditor('s' + s.k + '-name');
+  const name = document.querySelector('[data-f="s' + s.k + '-name"]');
+  if (name) { name.select(); name.scrollIntoView({ block: 'nearest' }); }
+}
+
+function stepView(p, s, j) {
+  const row = el('div', 'erow');
+  const isOpen = ed.open.has(s.k);
+  row.classList.toggle('open', isOpen);
+  row.classList.toggle('marked', ed.marked === s.k);
+  const head = el('div', 'ehead');
+  const main = el('div', 'emain');
+  main.tabIndex = 0;
+  main.setAttribute('role', 'button');
+  main.setAttribute('aria-expanded', isOpen);
+  main.dataset.f = 's' + s.k + '-head';
+  const toggle = () => {
+    if (isOpen) ed.open.delete(s.k); else ed.open.add(s.k);
+    renderEditor('s' + s.k + '-head');
+  };
+  main.onclick = toggle;
+  main.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
+  const name = el('span', 'name');
+  const title = el('b', '', s.name.trim() || ' ');
+  const summary = el('small', '', stepSummary(s));
+  const flag = el('span', 'flag', '!');
+  flag.title = TP.stepInvalid;
+  flag.setAttribute('aria-label', TP.stepInvalid);
+  name.append(title, summary);
+  main.append(typeIcon(s.type), name, flag);
+  head.append(main);
+
+  const at = () => p.steps.indexOf(s);
+  head.append(
+    iconButton('up', TP.stepUp, 's' + s.k + '-up', () => { moveItem(p.steps, at(), at() - 1); edited(); renderEditor(); }, j === 0),
+    iconButton('down', TP.stepDown, 's' + s.k + '-down', () => { moveItem(p.steps, at(), at() + 1); edited(); renderEditor(); }, j === p.steps.length - 1));
+  if (ed.showParts && ed.parts.length > 1) head.append(moveSelect(p, s));
+  head.append(iconButton('close', TP.removeStep, 's' + s.k + '-remove', () => {
+    const index = at();
+    p.steps.splice(index, 1);
+    ed.open.delete(s.k);
+    edited();
+    const next = p.steps[Math.min(index, p.steps.length - 1)];
+    renderEditor(next ? 's' + next.k + '-head' : 'p' + p.k + '-add');
+  }));
+  row.append(head);
+
+  // Updates what depends on the fields without drawing the step again, so typing keeps its place.
+  const marks = {};
+  const update = () => {
+    title.textContent = s.name.trim() || ' ';
+    summary.textContent = stepSummary(s);
+    const bad = stepErrors(s);
+    row.classList.toggle('invalid', bad.length > 0);
+    flag.hidden = !bad.length;
+    for (const key in marks) markBad(marks[key], bad.includes(key));
+  };
+  if (isOpen) row.append(stepFields(p, s, marks, update));
+  update();
+  return row;
+}
+
+// The select that moves a step to the end of another part. Arrow keys only pick the part; Enter or a click moves it.
+function moveSelect(p, s) {
+  const select = el('select', 'emove');
+  select.dataset.f = 's' + s.k + '-move';
+  select.setAttribute('aria-label', TP.moveTo);
+  select.title = TP.moveTo;
+  const placeholder = new Option(TP.moveTo, '', true, true);
+  placeholder.disabled = true;
+  select.append(placeholder);
+  ed.parts.forEach((q, i) => { if (q !== p) select.append(new Option(partLabel(q, i), String(q.k))); });
+  let arrowed = false;
+  const move = () => {
+    const target = ed.parts.find(q => String(q.k) === select.value);
+    if (!target) return;
+    p.steps.splice(p.steps.indexOf(s), 1);
+    target.steps.push(s);
+    edited();
+    renderEditor('s' + s.k + '-head');
+    const moved = document.querySelector('[data-f="s' + s.k + '-head"]');
+    if (moved) moved.scrollIntoView({ block: 'nearest' });
+  };
+  select.onkeydown = e => {
+    if (/^(Arrow|Home|End|Page)/.test(e.key) && !e.altKey) { arrowed = true; setTimeout(() => { arrowed = false; }); }
+    if (e.key === 'Enter' && select.value) { e.preventDefault(); move(); }
+  };
+  select.onchange = () => { if (!arrowed) move(); };
+  select.onblur = () => { select.value = ''; };
+  return select;
+}
+
+function stepFields(p, s, marks, update) {
+  const box = el('div', 'efields');
+  const k = 's' + s.k + '-';
+  const changed = () => { edited(); update(); };
+  const textField = (label, prop, className, multiline) => {
+    const input = textInput(s[prop], k + prop, i => { s[prop] = i.value; changed(); }, multiline);
+    marks[prop] = input;
+    return field(label, input, className);
+  };
+  const numberField = (label, prop, className) => {
+    const input = textInput(s[prop], k + prop, i => {
+      // Digits only, at most five, as in the app.
+      const value = i.value.replace(/\D/g, '').slice(0, 5);
+      if (value !== i.value) i.value = value;
+      s[prop] = value;
+      changed();
+      if (prop === 'patternRows' || prop === 'patternColumns') drawGrid();
+    });
+    input.inputMode = 'numeric';
+    marks[prop] = input;
+    return field(label, input, className);
+  };
+  const selectField = (label, prop, options, names, onchange) => {
+    const select = el('select');
+    select.dataset.f = k + prop;
+    for (const o of options) select.append(new Option(names[o], o, false, o === s[prop]));
+    select.onchange = () => onchange(select);
+    return field(label, select);
+  };
+
+  box.append(textField(TP.stepName, 'name', 'wide'));
+  box.append(selectField(TP.type, 'type', STEP_TYPES, T.types, select => {
+    if (s.type === 'Pattern' && select.value !== 'Pattern' && painted(s.grid) && !confirm(TP.gridLoss)) {
+      select.value = s.type;
+      return;
+    }
+    s.type = select.value;
+    edited();
+    renderEditor(k + 'type');
+  }));
+  box.append(textField(TP.color, 'color'));
+  if (s.type === 'Pattern') {
+    const size = el('div', 'size wide');
+    size.append(numberField(TP.rows, 'patternRows'), el('span', 'times', '×'), numberField(TP.cols, 'patternColumns'));
+    box.append(size, el('p', 'hint wide', TP.sizeHint));
+  } else if (s.type === 'Increases' || s.type === 'Decreases') {
+    const increases = s.type === 'Increases';
+    box.append(numberField(increases ? TP.incCount : TP.decCount, 'shapingCount'), numberField(TP.interval, 'shapingInterval'),
+      textField(increases ? TP.incPattern : TP.decPattern, 'pattern', 'wide'));
+  } else if (s.type === 'CastOn') {
+    box.append(numberField(TP.stitchCount, 'stitchCount'), textField(TP.method, 'method'), textField(TP.needle, 'needleSize'));
+  } else if (s.type === 'Special') {
+    box.append(textField(TP.stepDescription, 'description', 'wide', true));
+  } else {
+    box.append(selectField(TP.rowPattern, 'rowPattern', ROW_PATTERNS, T.rowPatterns, select => {
+      s.rowPattern = select.value;
+      changed();
+    }));
+  }
+  if (s.type === 'Pattern' || s.type === 'PlainRows') {
+    const toggle = el('label', 'check wide');
+    const box2 = el('input');
+    box2.type = 'checkbox';
+    box2.checked = s.trackInCm;
+    box2.dataset.f = k + 'trackInCm';
+    box2.onchange = () => { s.trackInCm = box2.checked; edited(); renderEditor(k + 'trackInCm'); };
+    toggle.append(box2, el('span', '', TP.trackCm));
+    box.append(toggle);
+    if (s.trackInCm) {
+      const input = textInput(cmShown(s.cm), k + 'cm', i => {
+        // As the app's field: a dot or comma, at most four digits before it and one after it.
+        const typed = i.value.replace(/[^\d.,]/g, '').replace(/,/g, '.');
+        const whole = typed.split('.')[0].slice(0, 4), fraction = typed.includes('.') ? typed.split('.')[1].replace(/\D/g, '').slice(0, 1) : null;
+        s.cm = fraction === null ? whole : whole + '.' + fraction;
+        if (cmShown(s.cm) !== i.value) i.value = cmShown(s.cm);
+        changed();
+      });
+      input.inputMode = 'decimal';
+      marks.cm = input;
+      box.append(field(TP.targetCm, input));
+    } else if (s.type === 'Pattern') box.append(numberField(TP.repeats, 'patternRepeats'));
+    else box.append(numberField(TP.targetRows, 'targetRows'));
+  }
+  const gridBox = el('div', 'egrid wide');
+  const drawGrid = () => {
+    const g = shownGrid(s);
+    gridBox.replaceChildren(el('h3', '', TP.grid));
+    if (g) gridBox.append(patternGrid(g), el('p', 'hint', TP.gridInApp));
+    else gridBox.append(el('p', 'hint', TP.gridNeedsSize));
+  };
+  if (s.type === 'Pattern') {
+    drawGrid();
+    box.append(gridBox);
+  }
+
+  // Enter moves to the next field, and in the last one adds a step after this one; Ctrl+Enter adds one from any field.
+  box.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.altKey) return;
+    const target = e.target;
+    if (!target.matches('input, select, textarea')) return;
+    const add = e.ctrlKey || e.metaKey;
+    if (target.tagName === 'TEXTAREA' && !add) return;
+    const fields = [...box.querySelectorAll('input, select, textarea')];
+    const i = fields.indexOf(target);
+    e.preventDefault();
+    if (add || i === fields.length - 1) addStep(p, p.steps.indexOf(s) + 1, s);
+    else {
+      // Like Tab, so typing replaces what the field holds (such as the one repeat a pattern starts with).
+      fields[i + 1].focus();
+      if (fields[i + 1].type === 'text') fields[i + 1].select();
+    }
+  });
+  return box;
+}
+
+// Called after every change of the project: a "Saved." message goes away with the next edit.
+function edited() {
+  if (ed.msg && ed.msg.saved) setMessage(null);
+}
+
+function setMessage(textValue, options) {
+  ed.msg = textValue ? Object.assign({ text: textValue }, options) : null;
+  const bar = document.querySelector('.savebar');
+  if (bar) bar.replaceWith(saveBar());
+}
+
+function saveBar() {
+  const bar = el('div', 'savebar');
+  const msg = el('p', 'smsg' + (ed.msg && ed.msg.error ? ' error' : ''), ed.msg ? ed.msg.text : '');
+  msg.setAttribute('role', 'status');
+  bar.append(msg);
+  if (ed.msg && ed.msg.reload) bar.append(textButton(TP.reload, 'reload', reloadEditor));
+  bar.append(textButton(TP.cancel, 'cancel', cancelEditor));
+  const save = textButton(TP.save, 'save', saveProject, 'primary');
+  save.id = 'edSave';
+  save.disabled = ed.saving;
+  bar.append(save);
+  return bar;
+}
+
+function reloadEditor() {
+  const id = ed.id;
+  ed.discarded = true;
+  ed = null;
+  if (id === null) location.hash = '#projects'; else openEditor(id);
+}
+
+function cancelEditor() {
+  if (isDirty() && !confirm(TP.discard)) return;
+  ed.discarded = true;
+  location.hash = '#projects';
+}
+
+// Opens the step and marks it, with the message asking to check it.
+function markStep(i, j) {
+  const s = ed.parts[i].steps[j];
+  ed.open.add(s.k);
+  ed.marked = s.k;
+  ed.msg = { text: TP.checkStep, error: true };
+  const bad = stepErrors(s);
+  renderEditor('s' + s.k + '-' + (bad[0] || 'name'));
+  const row = document.querySelector('[data-f="s' + s.k + '-head"]');
+  if (row) row.scrollIntoView({ block: 'center' });
+}
+
+async function saveProject() {
+  if (!ed || ed.saving) return;
+  ed.nameTouched = true;
+  ed.marked = null;
+  // What the page can tell itself first: the project's and parts' names, then the steps in order.
+  if (!ed.name.trim() || ed.parts.some(partNameMissing)) {
+    ed.msg = { text: TP.checkFields, error: true };
+    const part = ed.parts.find(partNameMissing);
+    renderEditor(!ed.name.trim() ? 'name' : 'p' + part.k + '-name');
+    return;
+  }
+  for (let i = 0; i < ed.parts.length; i++) {
+    const j = ed.parts[i].steps.findIndex(s => stepErrors(s).length);
+    if (j >= 0) { markStep(i, j); return; }
+  }
+  const sent = ed;
+  // The Save button is drawn again while the save runs; the focus goes back to it afterwards.
+  const refocus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.f === 'save';
+  sent.saving = true;
+  sent.retry = false;
+  setMessage(TP.saving);
+  let response, answer = null;
+  try {
+    response = await fetch('/api/project', {
+      method: 'POST', cache: 'no-store', body: JSON.stringify(projectBody(sent)),
+      headers: { 'X-Pin': pin || '', 'Content-Type': 'application/json' }
+    });
+    try { answer = await response.json(); } catch (e) {}
+  } catch (e) {
+    response = null;
+  }
+  sent.saving = false;
+  // The user left the editor while the phone saved.
+  if (ed !== sent) return;
+  const status = response ? response.status : 0;
+  if (status === 401) {
+    sent.retry = true;
+    setMessage(null);
+    ask();
+    return;
+  }
+  if (status === 200 && answer) {
+    $('pinForm').hidden = true;
+    saved(answer, refocus);
+    return;
+  }
+  if (status === 400 && answer && Number.isInteger(answer.part) && Number.isInteger(answer.step) &&
+      ed.parts[answer.part] && ed.parts[answer.part].steps[answer.step]) {
+    markStep(answer.part, answer.step);
+    return;
+  }
+  const messages = { 400: [TP.checkFields], 404: [TP.gone], 409: [TP.changed, true], 413: [TP.tooLarge] };
+  const [message, reload] = messages[status] || [T.offline];
+  setMessage(message, { error: true, reload: !!reload });
+  if (refocus || reload) focusKey(reload ? 'reload' : 'save');
+}
+
+// Takes the saved project as the new starting point, keeping the open steps and the parts view as they were.
+function saved(data, refocus) {
+  const old = ed;
+  const hash = '#project/' + data.id;
+  ed = editorState(data, hash);
+  ed.showParts = old.showParts || ed.showParts;
+  old.parts.forEach((p, i) => p.steps.forEach((s, j) => {
+    const now = ed.parts[i] && ed.parts[i].steps[j];
+    if (now && old.open.has(s.k)) ed.open.add(now.k);
+  }));
+  ed.msg = { text: TP.saved, saved: true };
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+  $('title').textContent = TP.editProject;
+  renderEditor(refocus ? 'save' : null);
+}
+
+// ---- Copy steps from another project ----
+async function openCopy(p) {
+  const panel = { part: p.k, state: 'loading', projects: [], picked: new Set() };
+  ed.copy = panel;
+  renderEditor('copyPanel');
+  const current = ed;
+  try {
+    const list = await call('/api/projects');
+    if (!list) { if (current.copy === panel) { current.copy = null; } return; }
+    const others = (list.projects || []).filter(q => q.id !== current.id && q.steps > 0);
+    const loaded = await Promise.all(others.map(q => call('/api/project?id=' + q.id).catch(() => null)));
+    panel.projects = loaded.filter(Boolean);
+    panel.state = 'ready';
+  } catch (e) {
+    panel.state = 'error';
+  }
+  if (ed !== current || ed.copy !== panel) return;
+  const first = panel.projects.length ? 'pick0' : 'copyCancel';
+  renderEditor(first);
+}
+
+function copyPanel(p) {
+  const panel = ed.copy;
+  const box = el('section', 'copypanel');
+  box.tabIndex = -1;
+  box.dataset.f = 'copyPanel';
+  box.append(el('h3', '', TP.copyTitle));
+  box.onkeydown = e => { if (e.key === 'Escape') { ed.copy = null; renderEditor('p' + p.k + '-copy'); } };
+  const steps = [];
+  // The list scrolls inside the panel, so Copy stays close to the ticked steps.
+  const list = el('div', 'clist');
+  if (panel.state === 'loading') box.append(el('p', 'hint', TP.loading));
+  else if (panel.state === 'error') box.append(el('p', 'hint', T.offline));
+  else if (!panel.projects.length) box.append(el('p', 'hint', TP.noSources));
+  const copy = textButton(TP.copy, 'copyGo', () => {
+    const picked = steps.filter(s => panel.picked.has(s.id));
+    const added = picked.map(s => Object.assign(formStep(s), { id: null }));
+    p.steps.push(...added);
+    ed.copy = null;
+    edited();
+    renderEditor(added.length ? 's' + added[0].k + '-head' : 'p' + p.k + '-copy');
+  }, 'primary');
+  for (const project of panel.projects) {
+    const group = el('div', 'cproject');
+    group.append(el('h4', '', project.name));
+    const parts = project.parts || [];
+    parts.forEach((part, i) => {
+      // A project in one piece lists its steps without a heading.
+      if (parts.length > 1 || part.name.trim()) group.append(el('p', 'cpart', part.name.trim() || TP.unnamedPart));
+      for (const s of part.steps || []) {
+        const row = el('label', 'cstep');
+        const check = el('input');
+        check.type = 'checkbox';
+        check.dataset.f = 'pick' + steps.length;
+        check.checked = panel.picked.has(s.id);
+        check.onchange = () => {
+          if (check.checked) panel.picked.add(s.id); else panel.picked.delete(s.id);
+          copy.disabled = !panel.picked.size;
+        };
+        const name = el('span', 'name', s.name);
+        name.append(el('small', '', T.types[s.type]));
+        row.append(check, typeIcon(s.type), name);
+        group.append(row);
+        steps.push(s);
+      }
+    });
+    list.append(group);
+  }
+  if (panel.projects.length) box.append(list);
+  copy.disabled = !panel.picked.size;
+  const buttons = el('div', 'cbuttons');
+  buttons.append(textButton(TP.cancel, 'copyCancel', () => { ed.copy = null; renderEditor('p' + p.k + '-copy'); }), copy);
+  box.append(buttons);
+  return box;
+}
+
+// ---- Views ----
 function showView() {
   const hash = location.hash;
   const m = /^#project\/(\d+)$/.exec(hash);
@@ -81,6 +907,16 @@ function showView() {
   else showCounter();
 }
 
-window.addEventListener('hashchange', showView);
+window.addEventListener('hashchange', () => {
+  // Leaving the editor with unsaved edits asks first; staying puts its address back.
+  if (view === 'editor' && ed && location.hash !== ed.hash && isDirty() && !confirm(TP.discard)) {
+    history.replaceState(null, '', ed.hash);
+    return;
+  }
+  showView();
+});
+window.addEventListener('beforeunload', e => {
+  if (view === 'editor' && isDirty()) { e.preventDefault(); e.returnValue = ''; }
+});
 // The inline script already started the counter view when the page is opened without a hash.
 if (view !== 'counter') showView(); else setNav('counter');
