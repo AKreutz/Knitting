@@ -4,14 +4,18 @@ import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.contents
+import com.akreutz.knitting.data.hasValidCells
 import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.toNewStep
+import com.akreutz.knitting.ui.projects.yarnColorOrNull
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
+import java.util.Locale
 
 /** The status and JSON body to answer a browser's save with. */
 data class WebAnswer(val status: Int, val json: String)
@@ -39,7 +43,8 @@ class WebProjects(private val repository: ProjectRepository) {
         if (save.revision != null || save.parts.any { it.id != null || it.steps.any { s -> s.id != null } }) return invalid()
         val parts = save.parts.mapIndexed { i, part ->
             val steps = part.steps.mapIndexed { j, step ->
-                step.input.toNewStep(step.grid) ?: return invalid(i, j)
+                if (!step.hasValidGrid()) return invalid(i, j)
+                step.input.toNewStep(step.grid?.normalized()) ?: return invalid(i, j)
             }
             NewPart(part.name, part.count, steps)
         }
@@ -62,13 +67,16 @@ class WebProjects(private val repository: ProjectRepository) {
                 val stepId = step.id
                 val stored = stepId?.let { storedSteps[it] }
                 if (stepId != null && (stored == null || !seenSteps.add(stepId))) return invalid()
+                if (!step.hasValidGrid()) return invalid(i, j)
                 if (stored != null) {
                     val storedNew = stored.toNewStep()
-                    val new = step.input.toNewStep(storedNew.paintedGrid()) ?: return invalid(i, j)
+                    // A grid painted in the browser replaces the stored one; without one the stored grid stays.
+                    val grid = step.grid?.normalized() ?: storedNew.paintedGrid()
+                    val new = step.input.toNewStep(grid) ?: return invalid(i, j)
                     // An unchanged step is left alone, so saving without changes changes nothing.
                     FormStep.Existing(stored, edited = if (new == storedNew.asSaved()) null else new)
                 } else {
-                    FormStep.Added(step.input.toNewStep(step.grid) ?: return invalid(i, j))
+                    FormStep.Added(step.input.toNewStep(step.grid?.normalized()) ?: return invalid(i, j))
                 }
             }
             FormPart(partId = partId ?: 0, name = part.name, count = part.count, steps = steps)
@@ -82,6 +90,17 @@ class WebProjects(private val repository: ProjectRepository) {
         if (saved) return saved(id) ?: gone()
         return if (repository.contents(id) == null) gone() else WebAnswer(409, """{"error":"changed"}""")
     }
+
+    /**
+     * Whether the step's grid from the browser, if it sent one, could have been painted by the app: valid cells and only
+     * added colors the app has a shade for.
+     */
+    private fun SaveStep.hasValidGrid(): Boolean =
+        grid == null || grid.hasValidCells() && grid.customColors.all { yarnColorOrNull(it) != null }
+
+    /** The grid with its digits as the app writes them, in upper case. */
+    private fun PaintedGrid.normalized() =
+        copy(stitches = stitches.uppercase(Locale.ROOT), colors = colors.uppercase(Locale.ROOT))
 
     /** This step as saving it unchanged would store it: its grid without layers nothing is painted on and unused colors. */
     private fun NewStep.asSaved(): NewStep {

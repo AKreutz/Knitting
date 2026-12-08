@@ -26,7 +26,10 @@ data class ProjectSave(
 
 data class SavePart(val id: Long?, val name: String, val count: Int, val steps: List<SaveStep>)
 
-/** [grid] is only read for a step without an [id], one copied from another project. */
+/**
+ * [grid] is the step's grid as painted, copied or imported in the browser; null keeps the stored grid of an existing step
+ * and leaves a new one without a painted grid.
+ */
 data class SaveStep(val id: Long?, val input: StepInput, val grid: PaintedGrid?)
 
 /**
@@ -164,7 +167,7 @@ object ProjectProtocol {
             targetMm = json.int("targetMm"),
         )
         val id = json.long("id")
-        val grid = if (id == null) json.optJSONObject("grid")?.let { parseGrid(it) ?: return null } else null
+        val grid = json.optJSONObject("grid")?.let { parseGrid(it) ?: return null }
         return SaveStep(id, input, grid)
     }
 

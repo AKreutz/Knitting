@@ -83,8 +83,8 @@ class ProjectProtocolTest {
         val saved = save.parts.flatMap { it.steps }
         assertEquals(listOf(5L, 6L, 7L, 8L), saved.map { it.id })
         assertEquals(contents.steps.map { it.toStepInput() }, saved.map { it.input })
-        // The grid of an existing step is not read back.
-        assertNull(saved[3].grid)
+        // The grid of an existing step is read back too, as the browser sends it after painting.
+        assertEquals(PaintedGrid(2, 3, "010000", "004000", listOf("Navy")), saved[3].grid)
 
         val grid = JSONObject(json).getJSONArray("parts").getJSONObject(1).getJSONArray("steps").getJSONObject(0)
             .getJSONObject("grid")
@@ -93,6 +93,17 @@ class ProjectProtocolTest {
         assertEquals("010000", grid.getString("stitches"))
         assertEquals("Navy", grid.getJSONArray("colorNames").getString(0))
         assertEquals(true, grid.getJSONArray("customColors").isNull(0) || grid.getJSONArray("customColors").getString(0).startsWith("#"))
+    }
+
+    @Test
+    fun readsTheGridOfAnExistingStep() {
+        val body = """{"id":3,"revision":"r","name":"P","description":"","parts":[
+            {"id":4,"name":"","count":1,"steps":[
+            {"id":5,"name":"Cable","type":"Pattern","patternRows":1,"patternColumns":2,"patternRepeats":1,"trackInCm":false,
+             "grid":{"rows":1,"cols":2,"stitches":"2D","colors":"40","colorNames":["Navy"]}}]}]}"""
+        val step = ProjectProtocol.parseSave(body)!!.parts.single().steps.single()
+        assertEquals(5L, step.id)
+        assertEquals(PaintedGrid(1, 2, "2D", "40", listOf("Navy")), step.grid)
     }
 
     @Test

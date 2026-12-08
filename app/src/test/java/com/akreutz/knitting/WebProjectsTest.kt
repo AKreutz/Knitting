@@ -110,19 +110,86 @@ class WebProjectsTest {
     }
 
     @Test
-    fun existingStepKeepsItsStoredGrid() = runBlocking {
+    fun existingStepWithoutGridKeepsItsStoredGrid() = runBlocking {
         val ids = project()
+        val before = current(ids.project).getString("revision")
+        val unchanged = web.save(body(ids.project) { it.steps().getJSONObject(1).remove("grid") })
+        assertEquals(before, JSONObject(unchanged.json).getString("revision"))
         val answer = web.save(
-            body(ids.project) {
-                it.steps().getJSONObject(1)
-                    .put("patternRows", 3)
-                    .put("grid", JSONObject().put("rows", 2).put("cols", 2).put("stitches", "1111").put("colors", "0000"))
-            },
+            body(ids.project) { it.steps().getJSONObject(1).put("patternRows", 3).remove("grid") },
         )
         assertEquals(200, answer.status)
         val step = dao.getStep(ids.pattern)!!
         assertEquals(3, step.patternRows)
         assertEquals("000123", step.patternStitches)
+    }
+
+    private fun gridJson(rows: Int, cols: Int, stitches: String, colors: String, vararg names: String) =
+        JSONObject().put("rows", rows).put("cols", cols).put("stitches", stitches).put("colors", colors)
+            .put("colorNames", JSONArray(names.toList()))
+
+    @Test
+    fun paintedGridOfAnExistingStepIsSaved() = runBlocking {
+        val ids = project()
+        val before = current(ids.project).getString("revision")
+        val answer = web.save(
+            body(ids.project) {
+                it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "2d00", "0550", "Teal", "Navy"))
+            },
+        )
+        assertEquals(200, answer.status)
+        val step = dao.getStep(ids.pattern)!!
+        assertEquals("2D00", step.patternStitches)
+        // Teal is not used, so it goes and Navy becomes the first added color.
+        assertEquals("0440", step.patternColors)
+        assertEquals("Navy", step.patternCustomColors)
+        assertTrue(before != JSONObject(answer.json).getString("revision"))
+    }
+
+    @Test
+    fun invalidBodyGridIsReported() = runBlocking {
+        val ids = project()
+        val answer = web.save(
+            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "0500", "Navy")) },
+        )
+        assertEquals(400, answer.status)
+        val error = JSONObject(answer.json)
+        assertEquals(0, error.getInt("part"))
+        assertEquals(1, error.getInt("step"))
+        assertEquals("0123", dao.getStep(ids.pattern)!!.patternStitches)
+    }
+
+    @Test
+    fun unknownColorNameIsReported() = runBlocking {
+        val ids = project()
+        val answer = web.save(
+            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "4000", "Glitter")) },
+        )
+        assertEquals(400, answer.status)
+    }
+
+    @Test
+    fun copiedGridIsCheckedToo() = runBlocking {
+        val ids = project()
+        val copied = JSONObject()
+            .put("name", "Motif").put("type", "Pattern").put("patternRows", 1).put("patternColumns", 2)
+            .put("patternRepeats", 1).put("grid", gridJson(1, 2, "0Z", "00"))
+        assertEquals(400, web.save(body(ids.project) { it.steps().put(copied) }).status)
+        assertTrue(dao.getSteps(ids.project).none { it.name == "Motif" })
+    }
+
+    @Test
+    fun paintingKeepsCounters() = runBlocking {
+        val ids = project()
+        dao.upsertCounter(StepProgress(ids.pattern, 0, 2, 1))
+        val answer = web.save(
+            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "1111", "0000")) },
+        )
+        assertEquals(200, answer.status)
+        assertEquals("1111", dao.getStep(ids.pattern)!!.patternStitches)
+        val counter = dao.getCounter(ids.pattern, 0)!!
+        assertEquals(2, counter.progress)
+        assertEquals(1, counter.patternRow)
     }
 
     @Test

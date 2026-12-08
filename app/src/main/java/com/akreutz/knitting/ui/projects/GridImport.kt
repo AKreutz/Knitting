@@ -1,7 +1,10 @@
 package com.akreutz.knitting.ui.projects
 
+import com.akreutz.knitting.data.MAX_FIXED_COLOR
 import com.akreutz.knitting.data.MAX_PATTERN_SIZE
+import com.akreutz.knitting.data.MAX_STITCH
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.isCellDigit
 import java.util.Locale
 
 /** Characters that may separate the cells of a line; they are ignored, so "0 1 2" reads like "012". */
@@ -30,12 +33,9 @@ internal fun parseGridLines(lines: List<String>): PaintedGrid? {
     val columns = first.firstOrNull()?.length ?: return null
     if (rows > MAX_PATTERN_SIZE || columns > MAX_PATTERN_SIZE) return null
 
-    // Other scripts have digits too, but a grid stores plain ones.
-    fun isDigitUpTo(char: Char, maxValue: Int) =
-        char.code < 128 && char.digitToIntOrNull(PaintedGrid.CELL_RADIX).let { it != null && it <= maxValue }
-
+    // Other scripts have digits too, but a grid stores plain ones; files carry only the fixed colors.
     fun isValid(block: List<String>, maxValue: Int) = block.isEmpty() ||
-        block.size == rows && block.all { row -> row.length == columns && row.all { isDigitUpTo(it, maxValue) } }
-    if (!isValid(stitches, MaxStitch) || !isValid(colors, MaxColor)) return null
+        block.size == rows && block.all { row -> row.length == columns && row.all { isCellDigit(it, maxValue) } }
+    if (!isValid(stitches, MAX_STITCH) || !isValid(colors, MAX_FIXED_COLOR)) return null
     return PaintedGrid.of(rows, columns, stitches.joinToString("").uppercase(Locale.ROOT), colors.joinToString(""))
 }

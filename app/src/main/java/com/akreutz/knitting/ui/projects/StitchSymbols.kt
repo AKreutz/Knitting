@@ -43,12 +43,6 @@ internal val StitchLabels = listOf(
     R.string.stitch_special,
 )
 
-/**
- * The largest stitch and, not counting added ones, color a cell can hold. Past the stitches with a tool come the ends of
- * crosses, which the cross tools paint.
- */
-internal val MaxStitch = CrossRightEnd
-internal val MaxColor = PatternPalette.lastIndex
 
 /** The color of a symbol on a cell painted with [background], or [default] on one without a color. */
 internal fun symbolColor(background: Color?, default: Color): Color = when {
