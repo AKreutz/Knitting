@@ -152,6 +152,23 @@
   .check { display: flex; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; }
   .check input, .cstep input { width: 20px; height: 20px; padding: 0; margin: 0; flex: none; accent-color: var(--sage); }
   .egrid .gridwrap { max-width: 640px; border: 1px solid var(--outline); }
+  /* The grid editor: a toolbar over the grid, which takes the step's width and scrolls when its cells would get too small. */
+  .gbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .gbtns .tbtn { height: 40px; min-width: 0; padding: 0 16px; font-size: .9375rem; }
+  .gtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .gtools .gsep { width: 1px; align-self: stretch; margin: 0 4px; background: var(--outline); }
+  .gtool { min-width: 40px; width: auto; height: 40px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--outline);
+           background: var(--cream); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+           font: 400 .875rem Roboto, system-ui, sans-serif; }
+  .gtool svg { width: 26px; height: 26px; display: block; }
+  .gtool[aria-pressed="true"] { border-color: var(--terracotta); box-shadow: 0 0 0 2px var(--terracotta); background: var(--oatmeal-light); }
+  .gtool .swatch { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--taupe); flex: none; }
+  .gtool .swatch.none { background: linear-gradient(135deg, transparent 45%, var(--taupe) 45%, var(--taupe) 55%, transparent 55%), var(--cream); }
+  .glayer { display: inline-flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; }
+  .glayer button { height: 38px; min-width: 0; padding: 0 14px; border-radius: 0; background: var(--cream); font-size: .9375rem; }
+  .glayer button[aria-pressed="true"] { background: var(--sage); color: #fff; }
+  .gedit .gridwrap { max-width: none; overflow-x: auto; }
+  .gedit .gpaint { touch-action: none; cursor: crosshair; user-select: none; }
   .padd { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .padd .tbtn { height: 48px; }
   .edparts > .tbtn { margin-top: 12px; }
@@ -354,11 +371,41 @@ function ink(color) {
   });
   return .2126 * r + .7152 * g + .0722 * b > .18 ? '#2B2018' : '#FBF5EC';
 }
+// The symbol of a stitch other than a cross in the cell of size C at x, y. Knit (0) is a blank cell.
+function stitchSymbol(svg, v, x, y, C, color) {
+  const cx = x + C / 2, cy = y + C / 2, i = C * .32;
+  const l = x + i, rt = x + C - i, t = y + i, b = y + C - i;
+  const vee = points => svg.append(svgEl('polyline', {
+    points, fill: 'none', stroke: color, 'stroke-width': C * .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+  }));
+  if (v === 1) svg.append(svgEl('circle', { cx, cy, r: C * .08, fill: color }));
+  else if (v === 4) svg.append(svgEl('circle', { cx, cy, r: C * .2, fill: 'none', stroke: color, 'stroke-width': C * .07 }));
+  else if (v === 5) vee(l + ',' + t + ' ' + rt + ',' + b + ' ' + rt + ',' + t);
+  else if (v === 6) vee(l + ',' + t + ' ' + l + ',' + b + ' ' + rt + ',' + t);
+  else if (v === 7) svg.append(svgEl('rect', { x, y, width: C, height: C, fill: '#B8AB9C' }));
+  else if (SYMBOLS[v]) svg.append(svgEl('path', {
+    d: SYMBOLS[v], transform: 'translate(' + x + ' ' + y + ') scale(' + C + ')', fill: 'none', stroke: color,
+    'stroke-width': .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+  }));
+}
+// A stitch as a small picture for a tool button: its symbol, or for a cross the strands of a one-cell cross.
+function stitchIcon(v) {
+  const C = 40, svg = svgEl('svg', { viewBox: '0 0 40 40', 'aria-hidden': 'true' });
+  svg.append(svgEl('rect', { x: 0, y: 0, width: C, height: C, fill: '#FBF5EC' }));
+  const dir = crossDir(v);
+  if (!dir) stitchSymbol(svg, v, 0, 0, C, '#2B2018');
+  else for (const [x1, y1, x2, y2] of [[0, 1, 2 / 3, 0], [1 / 3, 1, 1, 0], [0, 0, .28, .28], [1, 1, .72, .72]]) {
+    const fx = f => (dir === 2 ? 1 - f : f) * C;
+    svg.append(svgEl('line', { x1: fx(x1), y1: y1 * C, x2: fx(x2), y2: y2 * C, stroke: '#2B2018', 'stroke-width': C * .07 }));
+  }
+  return svg;
+}
 function patternGrid(step) {
   const rows = step.rows, cols = step.cols, C = 40, gutter = 8 * String(rows).length + 12, labelH = 18;
   // The fixed colors, followed by the ones added in the app.
-  const palette = PALETTE.concat(step.customColors || []);
-  const stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
+  // The fixed colors, followed by the ones added in the app.
+  let palette = PALETTE.concat(step.customColors || []);
+  let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
   const width = gutter + cols * C, height = rows * C + labelH;
   const scale = Math.min(1, (($('content').clientWidth || 560) - 56) / width);
@@ -366,42 +413,28 @@ function patternGrid(step) {
   const labelStep = cellPx >= 22 ? 1 : cellPx >= 11 ? 5 : 10;
   const svg = svgEl('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-hidden': 'true' });
   svg.style.maxWidth = width + 'px';
+  // Where the cells are, for the grid editor to find the cell under the pointer.
+  svg.dataset.gutter = gutter;
+  svg.dataset.cell = C;
   const empty = '#FBF5EC';
-  for (let r = 0; r < rows; r++) {
+  const weight = (b, count) => b === 0 || b === count || (count - b) % 10 === 0 ? 3 : (count - b) % 5 === 0 ? 1.5 : .5;
+  // Each row is two groups: its cells under the grid lines, its crosses over them. The grid editor redraws only the rows
+  // a stroke changes.
+  const cellRows = [], crossRows = [];
+  function drawCells(r) {
+    const g = svgEl('g');
     for (let c = 0; c < cols; c++) {
       const v = stitchAt(r, c), x = gutter + c * C, y = r * C;
-      svg.append(svgEl('rect', { x, y, width: C, height: C, fill: colorAt(r, c) || empty }));
-      if (crossDir(v) === 0) {
-        const color = ink(colorAt(r, c)), cx = x + C / 2, cy = y + C / 2, i = C * .32;
-        const l = x + i, rt = x + C - i, t = y + i, b = y + C - i;
-        const vee = points => svg.append(svgEl('polyline', {
-          points, fill: 'none', stroke: color, 'stroke-width': C * .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-        }));
-        if (v === 1) svg.append(svgEl('circle', { cx, cy, r: C * .08, fill: color }));
-        else if (v === 4) svg.append(svgEl('circle', { cx, cy, r: C * .2, fill: 'none', stroke: color, 'stroke-width': C * .07 }));
-        else if (v === 5) vee(l + ',' + t + ' ' + rt + ',' + b + ' ' + rt + ',' + t);
-        else if (v === 6) vee(l + ',' + t + ' ' + l + ',' + b + ' ' + rt + ',' + t);
-        else if (v === 7) svg.append(svgEl('rect', { x, y, width: C, height: C, fill: '#B8AB9C' }));
-        else if (SYMBOLS[v]) svg.append(svgEl('path', {
-          d: SYMBOLS[v], transform: 'translate(' + x + ' ' + y + ') scale(' + C + ')', fill: 'none', stroke: color,
-          'stroke-width': .07, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-        }));
-        // Knit (0) is a blank cell.
-      }
+      g.append(svgEl('rect', { x, y, width: C, height: C, fill: colorAt(r, c) || empty }));
+      if (crossDir(v) === 0) stitchSymbol(g, v, x, y, C, ink(colorAt(r, c)));
     }
-  }
-  const weight = (b, count) => b === 0 || b === count || (count - b) % 10 === 0 ? 3 : (count - b) % 5 === 0 ? 1.5 : .5;
-  for (const w of [.5, 1.5, 3]) {
-    const stroke = w === .5 ? 'rgba(217,203,184,.6)' : 'rgba(107,90,75,.6)';
-    for (let c = 0; c <= cols; c++) if (weight(c, cols) === w)
-      svg.append(svgEl('line', { x1: gutter + c * C, y1: 0, x2: gutter + c * C, y2: rows * C, stroke, 'stroke-width': w }));
-    for (let r = 0; r <= rows; r++) if (weight(r, rows) === w)
-      svg.append(svgEl('line', { x1: gutter, y1: r * C, x2: gutter + cols * C, y2: r * C, stroke, 'stroke-width': w }));
+    return g;
   }
   // Each cross is drawn over all of its cells, like the app does: the strand in front as two parallel lines, the ends of
   // the one behind it from the other two corners, without the dividers inside it. Cell by cell, as their colors may
   // differ. The last cell of a cross holds its end value, which keeps two crosses of the same direction apart.
-  for (let r = 0; r < rows; r++) {
+  function drawCrosses(r) {
+    const g = svgEl('g');
     for (let c = 0; c < cols;) {
       const dir = crossDir(stitchAt(r, c));
       if (!dir) { c++; continue; }
@@ -416,23 +449,33 @@ function patternGrid(step) {
       for (let i = c; i <= e; i++) {
         if (i < e) {
           const lw = weight(i + 1, cols), x = gutter + (i + 1) * C;
-          svg.append(svgEl('rect', { x: x - lw / 2, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i) || empty }));
-          svg.append(svgEl('rect', { x, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i + 1) || empty }));
+          g.append(svgEl('rect', { x: x - lw / 2, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i) || empty }));
+          g.append(svgEl('rect', { x, y: y + top, width: lw / 2, height: C - top - bottom, fill: colorAt(r, i + 1) || empty }));
         }
         const id = 'cross' + (++crossClips);
         const clip = svgEl('clipPath', { id });
         clip.append(svgEl('rect', { x: gutter + i * C, y, width: C, height: C }));
-        svg.append(clip);
+        g.append(clip);
         for (const [x1, y1, x2, y2] of lines) {
           const [ax, ay] = at(x1, y1), [bx, by] = at(x2, y2);
-          svg.append(svgEl('line', {
+          g.append(svgEl('line', {
             x1: ax, y1: ay, x2: bx, y2: by, stroke: ink(colorAt(r, i)), 'stroke-width': C * .07, 'clip-path': 'url(#' + id + ')'
           }));
         }
       }
       c = e + 1;
     }
+    return g;
   }
+  for (let r = 0; r < rows; r++) svg.append(cellRows[r] = drawCells(r));
+  for (const w of [.5, 1.5, 3]) {
+    const stroke = w === .5 ? 'rgba(217,203,184,.6)' : 'rgba(107,90,75,.6)';
+    for (let c = 0; c <= cols; c++) if (weight(c, cols) === w)
+      svg.append(svgEl('line', { x1: gutter + c * C, y1: 0, x2: gutter + c * C, y2: rows * C, stroke, 'stroke-width': w }));
+    for (let r = 0; r <= rows; r++) if (weight(r, rows) === w)
+      svg.append(svgEl('line', { x1: gutter, y1: r * C, x2: gutter + cols * C, y2: r * C, stroke, 'stroke-width': w }));
+  }
+  for (let r = 0; r < rows; r++) svg.append(crossRows[r] = drawCrosses(r));
   const done = Math.min(step.row, rows);
   if (done) svg.append(svgEl('rect', { x: gutter, y: (rows - done) * C, width: cols * C, height: done * C, fill: 'rgba(0,0,0,.5)' }));
   const font = 10 / scale;
@@ -446,6 +489,22 @@ function patternGrid(step) {
 
   const wrap = el('div', 'gridwrap');
   wrap.append(svg);
+  // Shows other cells of the same size, redrawing only the rows that differ; the color dots below stay as they were.
+  wrap.update = next => {
+    const was = { stitches, colors };
+    stitches = next.stitches;
+    colors = next.colors;
+    palette = PALETTE.concat(next.customColors || []);
+    for (let r = 0; r < rows; r++) {
+      const from = r * cols, to = from + cols;
+      if (was.stitches.slice(from, to) === stitches.slice(from, to) && was.colors.slice(from, to) === colors.slice(from, to)) continue;
+      const cells = drawCells(r), crosses = drawCrosses(r);
+      cellRows[r].replaceWith(cells);
+      crossRows[r].replaceWith(crosses);
+      cellRows[r] = cells;
+      crossRows[r] = crosses;
+    }
+  };
   // A grid also shows which colors it uses.
   const used = palette.map((color, i) => color && colors.toLowerCase().includes(i.toString(36)) ? color : null).filter(Boolean);
   if (used.length) {

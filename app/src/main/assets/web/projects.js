@@ -23,7 +23,7 @@ const TP = de ? {
   stitchCount: 'Maschenzahl', method: 'Methode (optional)', needle: 'Nadelstärke (optional)',
   stepDescription: 'Beschreibung (optional)', rowPattern: 'Muster',
   trackCm: 'Länge in Zentimetern verfolgen', targetCm: 'Ziel-Länge (cm)', repeats: 'Wiederholungen', targetRows: 'Ziel-Reihen',
-  grid: 'Musterraster', gridInApp: 'Das Raster wird in der App ausgefüllt.',
+  grid: 'Musterraster',
   gridNeedsSize: 'Gib Reihen und Spalten ein, um das Raster zu sehen.',
   gridLoss: 'Dadurch wird das Mustergitter entfernt.',
   gridCrop: 'Teil des Rasters verwerfen? Diese Änderung entfernt ausgefüllte Felder aus dem Raster.',
@@ -57,7 +57,7 @@ const TP = de ? {
   stitchCount: 'Stitch count', method: 'Method (optional)', needle: 'Needle size (optional)',
   stepDescription: 'Description (optional)', rowPattern: 'Pattern',
   trackCm: 'Track length in centimeters', targetCm: 'Target length (cm)', repeats: 'Repeats', targetRows: 'Target rows',
-  grid: 'Pattern grid', gridInApp: 'The grid is painted in the app.',
+  grid: 'Pattern grid',
   gridNeedsSize: 'Enter the rows and columns to see the grid.',
   gridLoss: 'This removes the pattern grid.',
   gridCrop: 'Discard part of the grid? This change removes painted cells from the grid.',
@@ -160,8 +160,10 @@ function formStep(s) {
     // Like the app's form: one repeat to start with.
     patternRepeats: s.patternRepeats == null ? '1' : String(s.patternRepeats),
     trackInCm: !!s.trackInCm, cm: s.targetMm ? mmText(s.targetMm) : '',
-    // The grid as loaded; only shown here, and only sent for a step copied from another project.
-    grid: s.grid || null
+    // The grid as last painted, at its own size; shown and saved fitted to the size in the fields.
+    grid: s.grid || null,
+    // The grid as loaded, the grid editor's state, and whether the step's grid was changed in the browser.
+    loadedGrid: s.grid || null, gridUi: {}, gridEditing: false, gridEdited: false
   };
 }
 
@@ -175,11 +177,22 @@ function stepBody(s) {
     patternRows: int(s.patternRows), patternColumns: int(s.patternColumns), patternRepeats: int(s.patternRepeats),
     trackInCm: s.trackInCm, targetMm: textMm(s.cm)
   };
-  if (s.id === null && s.grid) {
-    const g = s.grid;
-    body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [] };
-  }
+  const g = sentGrid(s);
+  if (g) body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [] };
   return body;
+}
+
+// The grid a save sends for the step, fitted to the size in the fields: a new step's grid, and an existing step's only
+// when it was painted in the browser and differs from the stored one, so a save without painting sends none.
+function sentGrid(s) {
+  if (s.type !== 'Pattern' || !s.grid) return null;
+  const rows = int(s.patternRows), cols = int(s.patternColumns);
+  const valid = rows >= 1 && rows <= MAX_PATTERN_SIZE && cols >= 1 && cols <= MAX_PATTERN_SIZE;
+  const fit = g => valid ? resizeGrid(g, rows, cols) : g;
+  if (s.id === null) return fit(s.grid);
+  if (!s.gridEdited) return null;
+  const g = fit(s.grid);
+  return s.loadedGrid && sameCells(g, fit(s.loadedGrid)) ? null : g;
 }
 
 const projectBody = e => ({
@@ -663,8 +676,26 @@ function stepFields(p, s, marks, update) {
   const drawGrid = () => {
     const g = shownGrid(s);
     gridBox.replaceChildren(el('h3', '', TP.grid));
-    if (g) gridBox.append(patternGrid(g), el('p', 'hint', TP.gridInApp));
-    else gridBox.append(el('p', 'hint', TP.gridNeedsSize));
+    if (!g) {
+      gridBox.append(el('p', 'hint', TP.gridNeedsSize));
+      return;
+    }
+    if (s.gridEditing) {
+      const rows = int(s.patternRows), cols = int(s.patternColumns);
+      // The grid as last painted, fitted to the fields; a new history starts when the size changed.
+      mountGridEditor(gridBox, s.grid ? resizeGrid(s.grid, rows, cols) : emptyGrid(rows, cols), {
+        ui: s.gridUi, source: s.grid, label: TP.grid,
+        onChange: grid => { s.grid = grid; s.gridEdited = true; edited(); }
+      });
+    } else gridBox.append(patternGrid(g));
+    const buttons = el('div', 'gbtns');
+    buttons.append(textButton(s.gridEditing ? TG.done : TG.edit, k + 'gridEdit', () => {
+      s.gridEditing = !s.gridEditing;
+      drawGrid();
+      const again = gridBox.querySelector('[data-f="' + k + 'gridEdit"]');
+      if (again) again.focus();
+    }, s.gridEditing ? 'primary' : ''));
+    gridBox.append(buttons);
   };
   if (s.type === 'Pattern') {
     drawGrid();
@@ -825,9 +856,11 @@ function saved(data, back) {
   const hash = '#project/' + data.id;
   ed = editorState(data, hash);
   ed.showParts = old.showParts || ed.showParts;
+  // The grids being painted stay open, with a fresh history.
   old.parts.forEach((p, i) => p.steps.forEach((s, j) => {
     const now = ed.parts[i] && ed.parts[i].steps[j];
     if (now && old.open.has(s.k)) ed.open.add(now.k);
+    if (now && s.gridEditing) now.gridEditing = true;
   }));
   ed.msg = { text: TP.saved, saved: true };
   if (location.hash !== hash) history.replaceState(null, '', hash);

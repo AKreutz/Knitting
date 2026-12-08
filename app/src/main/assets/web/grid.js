@@ -119,3 +119,230 @@ class GridHistory {
   redo() { if (this.canRedo) this.index++; return this.current; }
   reset(grid) { this.states = [grid]; this.index = 0; }
 }
+
+// ---- The editor ----
+// Everything below uses the page: el, svgEl, PALETTE, patternGrid and stitchIcon from index.html.
+
+const TG = document.documentElement.lang === 'de' ? {
+  edit: 'Bearbeiten', done: 'Fertig', layer: 'Ebene', stitches: 'Maschen', colors: 'Farben',
+  undo: 'Rückgängig', redo: 'Wiederholen', noColor: 'Keine Farbe', color: n => 'Farbe ' + n,
+  stitchNames: ['Rechts', 'Links', 'Nach links kreuzen', 'Nach rechts kreuzen', 'Umschlag',
+    'Abheben, abheben, rechts zusammenstricken', 'Zwei rechts zusammenstricken', 'Keine Masche',
+    'Zunahme nach links (M1L)', 'Zunahme nach rechts (M1R)', 'Rechts verschränkt', 'Links verschränkt', 'Spezial']
+} : {
+  edit: 'Edit', done: 'Done', layer: 'Layer', stitches: 'Stitches', colors: 'Colors',
+  undo: 'Undo', redo: 'Redo', noColor: 'No color', color: n => 'Color ' + n,
+  stitchNames: ['Knit', 'Purl', 'Cross left', 'Cross right', 'Yarn over', 'SSK (slip, slip, knit)',
+    'K2tog (knit two together)', 'No stitch', 'M1L (make one left)', 'M1R (make one right)',
+    'K tbl (knit through back loop)', 'P tbl (purl through back loop)', 'Special']
+};
+
+const sameSize = (a, b) => a.rows === b.rows && a.cols === b.cols;
+const sameCells = (a, b) => a.stitches === b.stitches && a.colors === b.colors &&
+  JSON.stringify(a.colorNames || []) === JSON.stringify(b.colorNames || []);
+
+// An empty grid of rows × cols: knit cells without a color.
+const emptyGrid = (rows, cols) =>
+  ({ rows, cols, stitches: '0'.repeat(rows * cols), colors: '0'.repeat(rows * cols), colorNames: [], customColors: [] });
+
+/*
+ * Paints grid inside box. options.ui is an object the caller keeps for the step, so the history, the layer and the tools
+ * survive the page drawing the editor again: { history, base, layer, tool }. options.onChange(grid) gets every change:
+ * the grid as painted, or, undone back to where the history starts, options.source, the grid the step had then at its own
+ * size (so undoing everything also brings back cells a smaller size only hid). A grid of another size than the history's
+ * starts a new history. Returns { setGrid(grid), destroy() }.
+ */
+function mountGridEditor(box, grid, options) {
+  const ui = options.ui;
+  if (!ui.history || !sameSize(ui.history.current, grid)) {
+    ui.history = new GridHistory(grid);
+    ui.base = options.source || grid;
+  }
+  ui.layer = ui.layer || 'stitches';
+  ui.tool = ui.tool || { stitches: 1, colors: 1 };
+  const root = el('div', 'gedit');
+  const tools = el('div', 'gtools');
+  const paint = el('div', 'gpaint');
+  // The grid takes the focus when painted on, so the undo keys work right after a stroke.
+  paint.tabIndex = 0;
+  paint.setAttribute('role', 'application');
+  paint.setAttribute('aria-label', options.label || '');
+  root.append(tools, paint);
+  box.append(root);
+  let shown = ui.history.current, stroke = null, frame = 0, view = null;
+
+  // Draws the whole grid, with its color dots.
+  const draw = g => {
+    shown = g;
+    view = patternGrid(Object.assign({}, g, { row: 0, customColors: g.customColors || [] }));
+    paint.replaceChildren(view);
+    const svg = view.querySelector('svg');
+    // Cells no smaller than 16 px; a wider grid scrolls.
+    svg.style.minWidth = Math.round(Number(svg.viewBox.baseVal.width) * 16 / Number(svg.dataset.cell)) + 'px';
+  };
+  // While a stroke goes on, only the rows it changes are drawn again, once a frame; after it the whole grid.
+  const schedule = (g, whole) => {
+    shown = g;
+    if (whole) { if (frame) cancelAnimationFrame(frame); frame = 0; draw(g); return; }
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; view.update(shown); });
+  };
+  const changed = () => {
+    const h = ui.history;
+    options.onChange(h.canUndo ? h.current : ui.base);
+    renderTools();
+  };
+
+  // The cell under the pointer as [row, col]; outside the grid null, or with clamp the nearest cell.
+  function cellAt(e, clamp) {
+    const svg = paint.querySelector('svg');
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect(), k = rect.width / svg.viewBox.baseVal.width;
+    const C = Number(svg.dataset.cell), gutter = Number(svg.dataset.gutter);
+    let col = Math.floor(((e.clientX - rect.left) / k - gutter) / C), row = Math.floor((e.clientY - rect.top) / k / C);
+    const g = ui.history.current;
+    if (clamp) {
+      col = Math.max(0, Math.min(g.cols - 1, col));
+      row = Math.max(0, Math.min(g.rows - 1, row));
+    } else if (col < 0 || row < 0 || col >= g.cols || row >= g.rows) return null;
+    return [row, col];
+  }
+
+  // The cells on the way from a to b, b included, so a fast drag leaves no gaps.
+  function cellsBetween(a, b) {
+    const out = [], steps = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    for (let i = 1; i <= steps; i++) {
+      out.push([Math.round(a[0] + (b[0] - a[0]) * i / steps), Math.round(a[1] + (b[1] - a[1]) * i / steps)]);
+    }
+    return out;
+  }
+
+  const crossTool = () => ui.layer === 'stitches' && (ui.tool.stitches === GRID_CONST.CROSS_LEFT || ui.tool.stitches === GRID_CONST.CROSS_RIGHT);
+
+  // What the stroke so far paints on the grid it started from.
+  function strokeGrid() {
+    const value = ui.tool[ui.layer];
+    if (crossTool()) {
+      const row = stroke.first[0], a = stroke.first[1], b = stroke.last[1];
+      return withCross(stroke.start, row, Math.min(a, b), Math.max(a, b), value);
+    }
+    return paintCells(stroke.start, ui.layer, stroke.cells, value);
+  }
+
+  paint.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || stroke) return;
+    const cell = cellAt(e, false);
+    if (!cell) return;
+    e.preventDefault();
+    paint.focus({ preventScroll: true });
+    paint.setPointerCapture(e.pointerId);
+    stroke = { id: e.pointerId, start: ui.history.current, first: cell, last: cell, cells: [cell] };
+    schedule(strokeGrid());
+  });
+  paint.addEventListener('pointermove', e => {
+    if (!stroke || e.pointerId !== stroke.id) return;
+    const cell = cellAt(e, true);
+    if (cell[0] === stroke.last[0] && cell[1] === stroke.last[1]) return;
+    stroke.cells.push(...cellsBetween(stroke.last, cell));
+    stroke.last = cell;
+    schedule(strokeGrid());
+  });
+  const finish = (e, keep) => {
+    if (!stroke || e.pointerId !== stroke.id) return;
+    const g = keep ? strokeGrid() : stroke.start;
+    stroke = null;
+    // One stroke is one undo step; a stroke that changed nothing is none.
+    if (keep && !sameCells(g, ui.history.current)) {
+      ui.history.push(g);
+      changed();
+    }
+    schedule(ui.history.current, true);
+  };
+  paint.addEventListener('pointerup', e => finish(e, true));
+  paint.addEventListener('pointercancel', e => finish(e, false));
+
+  function undo() { if (ui.history.canUndo) { ui.history.undo(); schedule(ui.history.current, true); changed(); } }
+  function redo() { if (ui.history.canRedo) { ui.history.redo(); schedule(ui.history.current, true); changed(); } }
+  root.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) undo();
+    else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
+    else return;
+    e.preventDefault();
+  });
+
+  function toolButton(content, label, pressed, onclick, key) {
+    const b = el('button', 'gtool');
+    b.type = 'button';
+    b.append(...content);
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', pressed);
+    b.dataset.g = key;
+    b.onclick = onclick;
+    return b;
+  }
+  const swatch = color => {
+    const i = el('i', 'swatch' + (color ? '' : ' none'));
+    if (color) i.style.background = color;
+    return i;
+  };
+
+  function renderTools() {
+    const focused = document.activeElement && tools.contains(document.activeElement) ? document.activeElement.dataset.g : null;
+    tools.replaceChildren();
+    const layer = el('div', 'glayer');
+    layer.setAttribute('role', 'group');
+    layer.setAttribute('aria-label', TG.layer);
+    for (const [name, label] of [['stitches', TG.stitches], ['colors', TG.colors]]) {
+      const b = el('button', '', label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', ui.layer === name);
+      b.dataset.g = 'layer-' + name;
+      b.onclick = () => { ui.layer = name; renderTools(); };
+      layer.append(b);
+    }
+    tools.append(layer, el('span', 'gsep'));
+    const pick = value => { ui.tool[ui.layer] = value; renderTools(); };
+    if (ui.layer === 'stitches') {
+      TG.stitchNames.forEach((name, v) =>
+        tools.append(toolButton([stitchIcon(v)], name, ui.tool.stitches === v, () => pick(v), 'tool-' + v)));
+    } else {
+      const g = ui.history.current;
+      const shades = PALETTE.concat(g.customColors || []);
+      tools.append(toolButton([swatch(null), el('span', '', TG.noColor)], TG.noColor, ui.tool.colors === 0, () => pick(0), 'tool-0'));
+      for (let v = 1; v < shades.length; v++) {
+        const name = v < GRID_CONST.FIRST_CUSTOM_COLOR ? TG.color(v) : (g.colorNames || [])[v - GRID_CONST.FIRST_CUSTOM_COLOR];
+        tools.append(toolButton([swatch(shades[v]), el('span', '', name)], name, ui.tool.colors === v, () => pick(v), 'tool-' + v));
+      }
+      // A color that is gone after an undo is no tool any more.
+      if (ui.tool.colors >= shades.length) ui.tool.colors = 1;
+    }
+    tools.append(el('span', 'gsep'));
+    const action = (label, key, onclick, enabled) => {
+      const b = el('button', 'tbtn', label);
+      b.type = 'button';
+      b.dataset.g = key;
+      b.disabled = !enabled;
+      b.onclick = onclick;
+      b.style.height = '40px';
+      return b;
+    };
+    tools.append(action(TG.undo, 'undo', undo, ui.history.canUndo), action(TG.redo, 'redo', redo, ui.history.canRedo));
+    if (focused) {
+      const again = tools.querySelector('[data-g="' + focused + '"]');
+      if (again && !again.disabled) again.focus();
+    }
+  }
+
+  renderTools();
+  draw(ui.history.current);
+  return {
+    setGrid(g) {
+      if (!sameSize(g, ui.history.current)) { ui.history = new GridHistory(g); ui.base = g; }
+      draw(ui.history.current);
+      renderTools();
+    },
+    destroy() { if (frame) cancelAnimationFrame(frame); root.remove(); }
+  };
+}
