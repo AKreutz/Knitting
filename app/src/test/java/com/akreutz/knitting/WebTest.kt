@@ -132,6 +132,9 @@ class WebTest {
             projects = { "" },
             project = { null },
             saveProject = { WebAnswer(200, "") },
+            colors = { "" },
+            importGrid = { WebAnswer(400, "") },
+            gridScript = { ByteArray(0) },
         )
         val job = launch { server.run() }
         try {
@@ -155,6 +158,9 @@ class WebTest {
         projects: suspend () -> String = { "[]" },
         project: suspend (Long) -> String? = { null },
         script: () -> ByteArray = { ByteArray(0) },
+        colors: suspend () -> String = { "{}" },
+        importGrid: suspend (String) -> WebAnswer = { WebAnswer(200, "{}") },
+        gridScript: () -> ByteArray = { ByteArray(0) },
         block: suspend (Int) -> Unit,
     ) = runBlocking {
         val server = CounterWebServer(
@@ -167,6 +173,9 @@ class WebTest {
             projects = projects,
             project = project,
             saveProject = saveProject,
+            colors = colors,
+            importGrid = importGrid,
+            gridScript = gridScript,
         )
         val job = launch { server.run() }
         try {
@@ -245,5 +254,41 @@ class WebTest {
                 assertTrue(status, status.startsWith("HTTP/1.1 401"))
             }
         }
+    }
+
+    @Test
+    fun gridRoutesNeedThePin() = serving { port ->
+        assertEquals(401, request(port, "/api/colors").first)
+        assertEquals(401, request(port, "/api/grid/import", "POST", body = "0").first)
+        assertEquals(401, request(port, "/api/grid/import", "POST", "000000", "0").first)
+    }
+
+    @Test
+    fun gridRoutesRelay() {
+        val imported = mutableListOf<String>()
+        serving(
+            colors = { """{"colors":[]}""" },
+            importGrid = { imported += it; WebAnswer(400, """{"error":"invalid"}""") },
+        ) { port ->
+            assertEquals(200 to """{"colors":[]}""", request(port, "/api/colors", pin = "123456"))
+            assertEquals(400 to """{"error":"invalid"}""", request(port, "/api/grid/import", "POST", "123456", "01\n10"))
+            assertEquals(listOf("01\n10"), imported)
+            assertEquals(405, request(port, "/api/grid/import", pin = "123456").first)
+        }
+    }
+
+    @Test
+    fun importBodyLimit() {
+        var length = 0
+        serving(importGrid = { length = it.length; WebAnswer(200, "{}") }) { port ->
+            assertEquals(200, request(port, "/api/grid/import", "POST", "123456", "0".repeat(60 * 1024)).first)
+            assertEquals(60 * 1024, length)
+            assertEquals(413, request(port, "/api/grid/import", "POST", "123456", "0".repeat(70 * 1024)).first)
+        }
+    }
+
+    @Test
+    fun servesGridScript() = serving(gridScript = { "var g;".toByteArray() }) { port ->
+        assertEquals(200 to "var g;", request(port, "/grid.js"))
     }
 }

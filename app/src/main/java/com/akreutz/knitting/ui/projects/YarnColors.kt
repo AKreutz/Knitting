@@ -56,6 +56,9 @@ private val YarnColors: Map<String, Color> = buildMap {
     add(0xFF2B2018, "black", "schwarz")
 }
 
+/** Every yarn color name the app knows, in lower case, with its shade. */
+internal fun yarnColorNames(): Map<String, Color> = YarnColors
+
 /** The shade for a yarn color the user typed, or null when it is not a name this app knows. */
 internal fun yarnColorOrNull(name: String): Color? =
     YarnColors[name.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")]

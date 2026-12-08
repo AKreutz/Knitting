@@ -21,9 +21,10 @@ import java.security.MessageDigest
 /**
  * A minimal HTTP server that lets a browser on the same network read and change the counters.
  *
- * `GET /` serves [page] and `GET /projects.js` serves [script]. Every path under `/api/` needs the [pin] in an `X-Pin`
- * header, so a page from another site cannot use them (the header forces a preflight, which this server never allows):
- * `GET /api/state`, `POST /api/step`, `GET /api/projects`, `GET /api/project?id=` and `POST /api/project`.
+ * `GET /` serves [page], `GET /projects.js` serves [script] and `GET /grid.js` serves [gridScript]. Every path under
+ * `/api/` needs the [pin] in an `X-Pin` header, so a page from another site cannot use them (the header forces a
+ * preflight, which this server never allows): `GET /api/state`, `POST /api/step`, `GET /api/projects`,
+ * `GET /api/project?id=`, `POST /api/project`, `GET /api/colors` and `POST /api/grid/import`.
  */
 class CounterWebServer(
     private val port: Int,
@@ -35,6 +36,9 @@ class CounterWebServer(
     private val projects: suspend () -> String,
     private val project: suspend (Long) -> String?,
     private val saveProject: suspend (String) -> WebAnswer,
+    private val colors: suspend () -> String,
+    private val importGrid: suspend (String) -> WebAnswer,
+    private val gridScript: () -> ByteArray,
 ) {
     /** The port the server listens on, once it does; differs from the requested one when that is 0. */
     val boundPort = CompletableDeferred<Int>()
@@ -115,10 +119,11 @@ class CounterWebServer(
                 val body = request.query["id"]?.toLongOrNull()?.let { project(it) }
                 if (body == null) Response(404, "text/plain", "Not found".toByteArray()) else json(body)
             }
-            request.method == "POST" && request.path == "/api/project" -> {
-                val answer = saveProject(request.body)
-                Response(answer.status, "application/json; charset=utf-8", answer.json.toByteArray())
-            }
+            request.method == "POST" && request.path == "/api/project" -> answer(saveProject(request.body))
+            request.method == "GET" && request.path == "/grid.js" ->
+                Response(200, "text/javascript; charset=utf-8", gridScript())
+            request.method == "GET" && request.path == "/api/colors" -> json(colors())
+            request.method == "POST" && request.path == "/api/grid/import" -> answer(importGrid(request.body))
             api && request.path in API_PATHS -> Response(405, "text/plain", "Method not allowed".toByteArray())
             api -> Response(404, "text/plain", "Not found".toByteArray())
             else -> Response(404, "text/plain", "Not found".toByteArray())
@@ -126,6 +131,8 @@ class CounterWebServer(
     }
 
     private fun json(body: String) = Response(200, "application/json; charset=utf-8", body.toByteArray())
+
+    private fun answer(answer: WebAnswer) = Response(answer.status, "application/json; charset=utf-8", answer.json.toByteArray())
 
     private fun pinMatches(given: String?): Boolean =
         given != null && MessageDigest.isEqual(given.toByteArray(), pin().toByteArray())
@@ -184,7 +191,12 @@ class CounterWebServer(
         if (path.startsWith("/api/") && !pinMatches(headers["x-pin"])) {
             return Request(parts[0], path, query, headers, "")
         }
-        if (length > if (path == "/api/project") MAX_PROJECT_BODY else MAX_BODY) {
+        val limit = when (path) {
+            "/api/project" -> MAX_PROJECT_BODY
+            "/api/grid/import" -> MAX_IMPORT_BODY
+            else -> MAX_BODY
+        }
+        if (length > limit) {
             // Read what a reasonable client still sends, so closing with unread data does not reset the connection
             // before the browser has seen the 413.
             var left = minOf(length, MAX_DRAIN).toLong()
@@ -225,6 +237,7 @@ class CounterWebServer(
         const val MAX_BODY = 1_024
         const val MAX_DRAIN = 8_388_608
         const val MAX_PROJECT_BODY = 1_048_576
-        val API_PATHS = setOf("/api/state", "/api/step", "/api/projects", "/api/project")
+        const val MAX_IMPORT_BODY = 65_536
+        val API_PATHS = setOf("/api/state", "/api/step", "/api/projects", "/api/project", "/api/colors", "/api/grid/import")
     }
 }

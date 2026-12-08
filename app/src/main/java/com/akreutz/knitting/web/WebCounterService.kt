@@ -48,6 +48,9 @@ class WebCounterService : Service() {
                     projects = { webProjects.list() },
                     project = { webProjects.get(it) },
                     saveProject = { webProjects.save(it) },
+                    colors = { WebGrids.colors() },
+                    importGrid = { WebGrids.import(it) },
+                    gridScript = { assets.open(GRID_SCRIPT).use { it.readBytes() } },
                 )
                 try {
                     server.boundPort.invokeOnCompletion { if (it == null) WebStatus.set(WebConnection.Running) }
@@ -112,5 +115,6 @@ class WebCounterService : Service() {
         const val NOTIFICATION_ID = 2
         const val PAGE = "web/index.html"
         const val SCRIPT = "web/projects.js"
+        const val GRID_SCRIPT = "web/grid.js"
     }
 }
