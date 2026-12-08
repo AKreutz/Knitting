@@ -328,6 +328,7 @@ function renderEditor(focus) {
   const root = el('div', 'ed');
   root.append(projectFields(), partsView(), saveBar());
   $('content').replaceChildren(root);
+  freeze(ed.saving);
   if (key && !focusKey(key, selection)) {
     // A button that got disabled, like moving the first step up: stay on its step or part.
     const owner = /^([sp]\d+)-/.exec(key);
@@ -698,6 +699,13 @@ function stepFields(p, s, marks, update) {
   return box;
 }
 
+// Locks everything but the save bar while a save runs, so nothing typed then is lost when the saved project comes back.
+function freeze(on) {
+  const root = document.querySelector('.ed');
+  if (!root) return;
+  for (const part of root.children) if (!part.classList.contains('savebar')) part.inert = !!on;
+}
+
 // Called after every change of the project: a "Saved." message goes away with the next edit.
 function edited() {
   if (ed.msg && ed.msg.saved) setMessage(null);
@@ -764,11 +772,13 @@ async function saveProject() {
     if (j >= 0) { markStep(i, j); return; }
   }
   const sent = ed;
-  // The Save button is drawn again while the save runs; the focus goes back to it afterwards.
-  const refocus = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.f === 'save';
+  // The Save button is drawn again and the fields are locked while the save runs; the focus goes back afterwards.
+  const active = document.activeElement;
+  const back = (active && active.dataset && active.dataset.f) || 'save';
   sent.saving = true;
   sent.retry = false;
   setMessage(TP.saving);
+  freeze(true);
   let response, answer = null;
   try {
     response = await fetch('/api/project', {
@@ -782,6 +792,7 @@ async function saveProject() {
   sent.saving = false;
   // The user left the editor while the phone saved.
   if (ed !== sent) return;
+  freeze(false);
   const status = response ? response.status : 0;
   if (status === 401) {
     sent.retry = true;
@@ -791,7 +802,7 @@ async function saveProject() {
   }
   if (status === 200 && answer) {
     $('pinForm').hidden = true;
-    saved(answer, refocus);
+    saved(answer, back);
     return;
   }
   if (status === 400 && answer && Number.isInteger(answer.part) && Number.isInteger(answer.step) &&
@@ -802,11 +813,11 @@ async function saveProject() {
   const messages = { 400: [TP.checkFields], 404: [TP.gone], 409: [TP.changed, true], 413: [TP.tooLarge] };
   const [message, reload] = messages[status] || [T.offline];
   setMessage(message, { error: true, reload: !!reload });
-  if (refocus || reload) focusKey(reload ? 'reload' : 'save');
+  if (!(reload && focusKey('reload'))) focusKey(back) || focusKey('save');
 }
 
 // Takes the saved project as the new starting point, keeping the open steps and the parts view as they were.
-function saved(data, refocus) {
+function saved(data, back) {
   const old = ed;
   const hash = '#project/' + data.id;
   ed = editorState(data, hash);
@@ -818,7 +829,8 @@ function saved(data, refocus) {
   ed.msg = { text: TP.saved, saved: true };
   if (location.hash !== hash) history.replaceState(null, '', hash);
   $('title').textContent = TP.editProject;
-  renderEditor(refocus ? 'save' : null);
+  // Steps and parts get new keys from the saved project, so only the project's own fields and Save keep the focus.
+  renderEditor(back === 'save' || back === 'name' || back === 'description' ? back : 'save');
 }
 
 // ---- Copy steps from another project ----
