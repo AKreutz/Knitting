@@ -217,6 +217,12 @@ Open the project in Android Studio, or from the command line:
 ./gradlew lint             # run Android lint
 ```
 
+The browser page's painting logic in `app/src/main/assets/web/grid.js` has its own tests in `app/src/test/web/grid-test.html`. Open that file in a browser, or run it in headless Chrome and look for `PASS` in the title:
+
+```
+chrome --headless=new --allow-file-access-from-files --dump-dom file:///<project>/app/src/test/web/grid-test.html
+```
+
 The debug build installs next to a release build as "Knitting Debug" (application ID `com.akreutz.knitting.debug`).
 
 `install-debug.ps1` builds the debug APK, installs it and launches it. Pass `-Serial <id>` (see `adb devices`) when more than one device or emulator is connected:

@@ -246,16 +246,6 @@ function stepSummary(s) {
   }, true)].filter(Boolean).join(' · ');
 }
 
-// The grid cut or extended from the bottom right to rows × cols, as the app resizes it.
-function resizeCells(cells, oldRows, oldCols, rows, cols) {
-  let out = '';
-  for (let r = 0; r < rows; r++) {
-    const from = r + oldRows - rows;
-    out += from < 0 ? '0'.repeat(cols) : cells.substring(from * oldCols, (from + 1) * oldCols).slice(-cols).padStart(cols, '0');
-  }
-  return out;
-}
-
 // What patternGrid draws for the step at its entered size, without finished rows; null while the size is not valid.
 function shownGrid(s) {
   const rows = int(s.patternRows), cols = int(s.patternColumns);
@@ -268,7 +258,7 @@ function shownGrid(s) {
   };
 }
 
-const painted = g => !!g && /[^0]/.test(g.stitches + g.colors);
+const painted = g => !!g && paintedCount(g) > 0;
 
 function leaveEditor() {
   ed = null;
@@ -760,15 +750,10 @@ function markStep(i, j) {
 
 // How many painted cells the entered sizes of the pattern steps would cut off; the phone asks before that too.
 function gridCells(state) {
-  const count = (stitches, colors) => {
-    let n = 0;
-    for (let i = 0; i < stitches.length; i++) if (stitches[i] !== '0' || colors[i] !== '0') n++;
-    return n;
-  };
   let lost = 0;
   for (const part of state.parts) for (const s of part.steps) {
     const shown = s.type === 'Pattern' && s.grid && shownGrid(s);
-    if (shown) lost += Math.max(0, count(s.grid.stitches, s.grid.colors) - count(shown.stitches, shown.colors));
+    if (shown) lost += Math.max(0, paintedCount(s.grid) - paintedCount(shown));
   }
   return lost;
 }

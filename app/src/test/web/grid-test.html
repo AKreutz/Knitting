@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>running</title>
+<!-- Tests for the painting logic in grid.js. Open in a browser, or see README "Development" for the headless run. -->
+<script src="../../main/assets/web/grid.js"></script>
+</head>
+<body>
+<pre id="out"></pre>
+<script>
+const failures = [];
+let count = 0;
+function eq(name, actual, expected) {
+  count++;
+  const a = JSON.stringify(actual), e = JSON.stringify(expected);
+  if (a !== e) failures.push(name + ': expected ' + e + ' but was ' + a);
+}
+function check(name, fn) {
+  try { fn(); } catch (err) { count++; failures.push(name + ': threw ' + err); }
+}
+const L = 2, R = 3;
+const runs = s => crossRuns(s.length, c => parseInt(s[c], 36));
+const run = (start, end, dir) => ({ start, end, dir });
+const grid = (rows, cols, stitches, colors, colorNames) =>
+  ({ rows, cols, stitches, colors: colors || '0'.repeat(rows * cols), colorNames: colorNames || [] });
+
+check('constants', () => {
+  eq('max custom colors', GRID_CONST.MAX_CUSTOM_COLORS, 36 - GRID_CONST.FIRST_CUSTOM_COLOR);
+  eq('crossDir', [crossDir(2), crossDir(13), crossDir(3), crossDir(14), crossDir(0), crossDir(1)], [L, L, R, R, 0, 0]);
+});
+// The cases of CrossesTest.
+check('runs split at an end', () => eq('22D2D', runs('22D2D'), [run(0, 2, L), run(3, 4, L)]));
+check('runs split at a direction change', () => eq('02233', runs('02233'), [run(1, 2, L), run(3, 4, R)]));
+check('runs end at end values', () => eq('3ED', runs('3ED'), [run(0, 1, R), run(2, 2, L)]));
+check('crosses side by side', () => {
+  const g = withCross(withCross(grid(2, 5, '0000000000'), 1, 1, 3, R), 1, 4, 4, R);
+  eq('stitches', g.stitches, '00000033EE');
+});
+check('a cross ends one reaching in from the left', () => {
+  const g = withCross(grid(1, 6, '2222D0'), 0, 2, 3, L);
+  eq('stitches', g.stitches, '2D2DD0');
+  eq('runs', runs(g.stitches), [run(0, 1, L), run(2, 3, L), run(4, 4, L)]);
+});
+check('withCross leaves the grid alone', () => {
+  const g = grid(1, 3, '000');
+  withCross(g, 0, 0, 2, L);
+  eq('unchanged', g.stitches, '000');
+});
+
+check('paint a stitch', () => eq('cell', paintCells(grid(2, 2, '0000'), 'stitches', [[1, 0]], 12).stitches, '00C0'));
+check('paint a color', () => eq('cell', paintCells(grid(2, 2, '0000'), 'colors', [[0, 1]], 5).colors, '0500'));
+check('paint a row', () => eq('row', paintCells(grid(2, 3, '000000'), 'stitches', [[1, 0], [1, 1], [1, 2]], 1).stitches, '000111'));
+check('painting keeps the other layer', () => {
+  const g = paintCells(grid(1, 2, '10', '03'), 'colors', [[0, 0]], 1);
+  eq('stitches', g.stitches, '10');
+  eq('colors', g.colors, '13');
+});
+
+check('resize crops from the bottom right', () => {
+  eq('keeps the corner', resizeCells('0001', 2, 2, 1, 1), '1');
+  eq('drops the top left', resizeCells('1000', 2, 2, 1, 1), '0');
+  eq('pads top and left', resizeCells('12', 1, 2, 2, 3), '000012');
+});
+check('resizeGrid', () => {
+  const g = resizeGrid(grid(2, 2, '0001', '0300'), 1, 1);
+  eq('size', [g.rows, g.cols], [1, 1]);
+  eq('stitches', g.stitches, '1');
+  eq('colors', g.colors, '0');
+});
+
+check('paintedCount', () => {
+  eq('none', paintedCount(grid(2, 2, '0000')), 0);
+  eq('stitch or color', paintedCount(grid(2, 2, '1000', '0300')), 2);
+  eq('both in one cell', paintedCount(grid(1, 1, '1', '1')), 1);
+});
+
+check('withoutUnusedColors', () => {
+  const g = withoutUnusedColors(grid(1, 3, '000', '150', ['a', 'b']));
+  eq('names', g.colorNames, ['b']);
+  eq('colors', g.colors, '140');
+  const kept = withoutUnusedColors(grid(1, 2, '00', '45', ['a', 'b']));
+  eq('kept', [kept.colors, kept.colorNames], ['45', ['a', 'b']]);
+});
+
+check('GridHistory', () => {
+  const a = grid(1, 1, '0'), b = grid(1, 1, '1'), c = grid(1, 1, '2'), d = grid(1, 1, '4');
+  const h = new GridHistory(a);
+  eq('fresh', [h.canUndo, h.canRedo, h.current.stitches], [false, false, '0']);
+  h.push(b); h.push(c);
+  eq('after pushes', [h.canUndo, h.canRedo, h.current.stitches], [true, false, '2']);
+  eq('undo', h.undo().stitches, '1');
+  eq('can redo', h.canRedo, true);
+  eq('redo', h.redo().stitches, '2');
+  h.undo();
+  h.push(d);
+  eq('push after undo drops redo', [h.canRedo, h.current.stitches], [false, '4']);
+  h.undo(); h.undo();
+  eq('back to start', [h.canUndo, h.current.stitches], [false, '0']);
+  eq('undo at start stays', h.undo().stitches, '0');
+  h.reset(c);
+  eq('reset', [h.canUndo, h.canRedo, h.current.stitches], [false, false, '2']);
+});
+
+document.getElementById('out').textContent = failures.join('\n') || 'All ' + count + ' passed.';
+document.title = failures.length ? 'FAIL ' + failures.length + '/' + count : 'PASS ' + count;
+</script>
+</body>
+</html>

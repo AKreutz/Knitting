@@ -191,6 +191,8 @@
   <p class="note" id="msg"></p>
   <div id="content"></div>
 </main>
+<!-- The grid logic (crossDir and the rest) comes first: both scripts below use it. -->
+<script src="grid.js"></script>
 <script>
 // The phone sets the page's language to the app's when it serves the page.
 const de = document.documentElement.lang === 'de';
@@ -341,8 +343,6 @@ const SYMBOLS = {
   11: 'M.34 .62C.64 .422 .7 .18 .5 .18C.3 .18 .36 .422 .66 .62M.34 .78H.66',
   12: 'M.5 .25V.75M.283 .375L.717 .625M.283 .625L.717 .375'
 };
-// The direction of a cross cell, 2 (left) or 3 (right), its end values 13 and 14 included; 0 for other stitches.
-const crossDir = v => v === 2 || v === 13 ? 2 : v === 3 || v === 14 ? 3 : 0;
 // Numbers the clip paths of the crosses, so they are unique on the page.
 let crossClips = 0;
 // The symbols' color on a cell: dark, or light on the dark colors.
