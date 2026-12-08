@@ -3,7 +3,7 @@ const TP = de ? {
   counter: 'In Arbeit', projects: 'Projekte', newProject: 'Neues Projekt', editProject: 'Projekt bearbeiten',
   empty: 'Noch keine Projekte. Beginne mit Neues Projekt.',
   status: { Created: 'Erstellt', InProgress: 'In Arbeit', Finished: 'Fertig' },
-  size: (parts, steps) => parts + ' Teile · ' + steps + ' Schritte',
+  size: (parts, steps) => (parts > 1 ? parts + ' Teile · ' : '') + steps + (steps === 1 ? ' Schritt' : ' Schritte'),
   name: 'Name', description: 'Beschreibung (optional)', nameRequired: 'Das Projekt braucht einen Namen',
   parts: 'Teile', steps: 'Schritte',
   partName: 'Name des Teils', partNameRequired: 'Jedes Teil braucht einen Namen', unnamedPart: 'Unbenanntes Teil',
@@ -26,6 +26,7 @@ const TP = de ? {
   grid: 'Musterraster', gridInApp: 'Das Raster wird in der App ausgefüllt.',
   gridNeedsSize: 'Gib Reihen und Spalten ein, um das Raster zu sehen.',
   gridLoss: 'Dadurch wird das Mustergitter entfernt.',
+  gridCrop: 'Teil des Rasters verwerfen? Diese Änderung entfernt ausgefüllte Felder aus dem Raster.',
   save: 'Speichern', cancel: 'Abbrechen', saving: 'Wird gespeichert…', saved: 'Gespeichert.', reload: 'Neu laden',
   discard: 'Änderungen verwerfen?',
   changed: 'Dieses Projekt wurde auf dem Handy geändert. Lade es neu, um die Änderungen zu sehen; deine Änderungen hier gehen verloren.',
@@ -36,7 +37,7 @@ const TP = de ? {
   counter: 'In progress', projects: 'Projects', newProject: 'New project', editProject: 'Edit project',
   empty: 'No projects yet. Start with New project.',
   status: { Created: 'Created', InProgress: 'In progress', Finished: 'Finished' },
-  size: (parts, steps) => parts + ' parts · ' + steps + ' steps',
+  size: (parts, steps) => (parts > 1 ? parts + ' parts · ' : '') + steps + (steps === 1 ? ' step' : ' steps'),
   name: 'Name', description: 'Description (optional)', nameRequired: 'The project needs a name',
   parts: 'Parts', steps: 'Steps',
   partName: 'Part name', partNameRequired: 'Each part needs a name', unnamedPart: 'Unnamed part',
@@ -59,6 +60,7 @@ const TP = de ? {
   grid: 'Pattern grid', gridInApp: 'The grid is painted in the app.',
   gridNeedsSize: 'Enter the rows and columns to see the grid.',
   gridLoss: 'This removes the pattern grid.',
+  gridCrop: 'Discard part of the grid? This change removes painted cells from the grid.',
   save: 'Save', cancel: 'Cancel', saving: 'Saving…', saved: 'Saved.', reload: 'Reload',
   discard: 'Discard your changes?',
   changed: 'This project was changed on the phone. Reload it to see the changes; your edits here are lost.',
@@ -119,7 +121,7 @@ async function showProjects() {
     row.href = '#project/' + p.id;
     row.append(el('span', 'pname', p.name));
     const meta = [TP.status[p.status] || p.status];
-    if (p.parts > 1) meta.push(TP.size(p.parts, p.steps));
+    meta.push(TP.size(p.parts, p.steps));
     row.append(el('span', 'pmeta', meta.join(' · ')));
     list.append(row);
   }
@@ -756,6 +758,21 @@ function markStep(i, j) {
   if (row) row.scrollIntoView({ block: 'center' });
 }
 
+// How many painted cells the entered sizes of the pattern steps would cut off; the phone asks before that too.
+function gridCells(state) {
+  const count = (stitches, colors) => {
+    let n = 0;
+    for (let i = 0; i < stitches.length; i++) if (stitches[i] !== '0' || colors[i] !== '0') n++;
+    return n;
+  };
+  let lost = 0;
+  for (const part of state.parts) for (const s of part.steps) {
+    const shown = s.type === 'Pattern' && s.grid && shownGrid(s);
+    if (shown) lost += Math.max(0, count(s.grid.stitches, s.grid.colors) - count(shown.stitches, shown.colors));
+  }
+  return lost;
+}
+
 async function saveProject() {
   if (!ed || ed.saving) return;
   ed.nameTouched = true;
@@ -771,6 +788,7 @@ async function saveProject() {
     const j = ed.parts[i].steps.findIndex(s => stepErrors(s).length);
     if (j >= 0) { markStep(i, j); return; }
   }
+  if (gridCells(ed) && !confirm(TP.gridCrop)) return;
   const sent = ed;
   // The Save button is drawn again and the fields are locked while the save runs; the focus goes back afterwards.
   const active = document.activeElement;

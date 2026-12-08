@@ -268,7 +268,24 @@ class RepositoryTest {
     }
 
     @Test
-    fun revisionDoesNotDependOnListOrder() = runBlocking {
+    fun revisionFromThePhonesFlowsMatchesContents() = runBlocking {
+        val projectId = project()
+        insert(rows(projectId, position = 0))
+        insert(rows(projectId, position = 1).copy(name = "Edge"))
+        dao.insertPart(Part(projectId = projectId, name = "Hood", position = 1))
+        val hood = dao.getParts(projectId).last().id
+        insert(rows(projectId, position = 0).copy(partId = hood, name = "Cap"))
+        project() // another project, which the flows also carry
+        val flowProject = projects.projects.first().single { it.id == projectId }
+        val flowParts = projects.parts.first().filter { it.projectId == projectId }
+        val flowSteps = projects.steps.first().filter { it.projectId == projectId }
+        assertEquals(2, flowParts.size)
+        assertEquals(3, flowSteps.size)
+        assertEquals(revision(projectId), projectRevision(flowProject, flowParts, flowSteps))
+    }
+
+    @Test
+    fun revisionDoesNotDependOnListOrder()= runBlocking {
         val projectId = project()
         insert(rows(projectId, position = 0))
         insert(rows(projectId, position = 1).copy(name = "Edge"))

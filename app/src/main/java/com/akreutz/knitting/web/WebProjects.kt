@@ -3,7 +3,9 @@ package com.akreutz.knitting.web
 import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.NewPart
+import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.ProjectRepository
+import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.contents
 import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.projectRevision
@@ -61,7 +63,10 @@ class WebProjects(private val repository: ProjectRepository) {
                 val stored = stepId?.let { storedSteps[it] }
                 if (stepId != null && (stored == null || !seenSteps.add(stepId))) return invalid()
                 if (stored != null) {
-                    FormStep.Existing(stored, edited = step.input.toNewStep(stored.toNewStep().paintedGrid()) ?: return invalid(i, j))
+                    val storedNew = stored.toNewStep()
+                    val new = step.input.toNewStep(storedNew.paintedGrid()) ?: return invalid(i, j)
+                    // An unchanged step is left alone, so saving without changes changes nothing.
+                    FormStep.Existing(stored, edited = if (new == storedNew.asSaved()) null else new)
                 } else {
                     FormStep.Added(step.input.toNewStep(step.grid) ?: return invalid(i, j))
                 }
@@ -76,6 +81,15 @@ class WebProjects(private val repository: ProjectRepository) {
         )
         if (saved) return saved(id) ?: gone()
         return if (repository.contents(id) == null) gone() else WebAnswer(409, """{"error":"changed"}""")
+    }
+
+    /** This step as saving it unchanged would store it: its grid without layers nothing is painted on and unused colors. */
+    private fun NewStep.asSaved(): NewStep {
+        if (type != StepType.Pattern) return this
+        val grid = paintedGrid()?.withoutUnusedColors()
+        return copy(
+            patternStitches = grid?.storedStitches, patternColors = grid?.storedColors, patternCustomColors = grid?.storedCustomColors,
+        )
     }
 
     private suspend fun saved(id: Long): WebAnswer? =

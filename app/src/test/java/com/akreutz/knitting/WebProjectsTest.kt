@@ -81,7 +81,19 @@ class WebProjectsTest {
     }
 
     @Test
-    fun removesWhatIsMissing() = runBlocking {
+    fun savingUnchangedKeepsTheRevision() = runBlocking {
+        val ids = project()
+        // An added color no cell uses would be dropped by rewriting the step.
+        dao.updateStep(dao.getStep(ids.pattern)!!.copy(patternCustomColors = "Teal"))
+        val before = current(ids.project)
+        val answer = web.save(before.toString())
+        assertEquals(200, answer.status)
+        assertEquals(before.getString("revision"), JSONObject(answer.json).getString("revision"))
+        assertEquals(before.getString("revision"), current(ids.project).getString("revision"))
+    }
+
+    @Test
+    fun removesWhatIsMissing()= runBlocking {
         val ids = project()
         val second = dao.insertPart(Part(projectId = ids.project, name = "Sleeve", count = 1, position = 1))
         dao.insertStep(Step(projectId = ids.project, partId = second, name = "x", type = StepType.Special))
