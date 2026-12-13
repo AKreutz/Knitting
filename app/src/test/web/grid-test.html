@@ -75,6 +75,25 @@ check('paintedCount', () => {
   eq('both in one cell', paintedCount(grid(1, 1, '1', '1')), 1);
 });
 
+check('guide lines', () => {
+  eq('either way', guideBetween(2, 2, 0, 0), [0, 0, 2, 2]);
+  const g = { ...grid(2, 2, '0000'), guides: [] };
+  const drawn = withGuide(g, [2, 2], [0, 0]);
+  eq('drawn', drawn.guides, [[0, 0, 2, 2]]);
+  eq('not twice', withGuide(drawn, [0, 0], [2, 2]) === drawn, true);
+  eq('not a point', withGuide(g, [1, 1], [1, 1]) === g, true);
+  eq('not outside', withGuide(g, [0, 0], [3, 0]) === g, true);
+  eq('the original stays', g.guides, []);
+  eq('counted', contentCount(drawn), 1);
+  eq('resized with the cells', resizeGrid({ ...drawn, guides: [[0, 0, 2, 2], [1, 0, 1, 2]] }, 3, 3).guides,
+    [[1, 1, 3, 3], [2, 1, 2, 3]]);
+  eq('cropped away', resizeGrid(drawn, 1, 2).guides, []);
+  eq('near', guideNear([[0, 0, 2, 2], [1, 0, 1, 2]], [1.1, 0.2], .35), [1, 0, 1, 2]);
+  eq('too far', guideNear([[0, 0, 2, 2]], [0, 2], .35), null);
+  eq('a changed line is sent', gridToSend(drawn, g, 2, 2).guides, [[0, 0, 2, 2]]);
+  eq('only lines, no stored grid', gridToSend(drawn, null, 2, 2).guides, [[0, 0, 2, 2]]);
+});
+
 check('GridHistory', () => {
   const a = grid(1, 1, '0'), b = grid(1, 1, '1'), c = grid(1, 1, '2'), d = grid(1, 1, '4');
   const h = new GridHistory(a);
@@ -187,6 +206,27 @@ async function editorTests() {
     mountGridEditor(box, grid(1, 1, '0'), Object.assign({}, options, { ui: {}, colors: () => Promise.resolve(colorList) }));
     await new Promise(r => setTimeout(r, 0));
     eq('names', list() && [...list().options].map(o => o.value), ['navy']);
+  });
+  await checkAsync('a guide line is drawn by dragging and removed by clicking it', async () => {
+    const ui = { layer: 'guides' };
+    mount({ ...grid(2, 2, '0000'), guides: [] }, ui);
+    const paint = q('.gpaint');
+    // The stand-in svg has no layout, so every one the editor draws is put where a corner is 40 px from the next, after
+    // a gutter of 20.
+    const layout = SVGElement.prototype.getBoundingClientRect;
+    SVGElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 98 });
+    paint.setPointerCapture = () => {};
+    const pointer = (type, x, y) =>
+      paint.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, clientY: y, button: 0, buttons: 1, bubbles: true }));
+    pointer('pointerdown', 22, 2);
+    pointer('pointermove', 98, 78);
+    pointer('pointerup', 98, 78);
+    eq('drawn', ui.history.current.guides, [[0, 0, 2, 2]]);
+    pointer('pointerdown', 60, 40);
+    pointer('pointerup', 60, 40);
+    eq('removed', ui.history.current.guides, []);
+    eq('two undo steps', [ui.history.canUndo, ui.history.index], [true, 2]);
+    SVGElement.prototype.getBoundingClientRect = layout;
   });
   await checkAsync('a grid of another size starts a new history', async () => {
     const ui = {};

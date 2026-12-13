@@ -1,10 +1,14 @@
 package com.akreutz.knitting.ui.projects
 
 import androidx.compose.ui.geometry.Offset
+import com.akreutz.knitting.data.GuideLine
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Grid line weights, ordered lightest to heaviest. */
 internal enum class LineWeight(val width: Dp) {
@@ -80,6 +84,15 @@ internal class AxisGeometry(val count: Int, lineWidth: (boundary: Int) -> Float)
         return index + (position - cellStart(index, cell)) / cell
     }
 
+    /** The middle of the line at [boundary], where the corners on it are. */
+    fun boundaryCenter(boundary: Int, cell: Float) = lineStart(boundary, cell) + lineWidths[boundary] / 2f
+
+    /** The boundary whose middle is closest to [position], clamped to the grid. */
+    fun nearestBoundary(position: Float, cell: Float): Int {
+        val guess = fractionAt(position, cell).roundToInt().coerceIn(0, count)
+        return (maxOf(0, guess - 1)..minOf(count, guess + 1)).minBy { abs(boundaryCenter(it, cell) - position) }
+    }
+
     /** The inverse of [fractionAt]. */
     fun positionOf(fraction: Float, cell: Float): Float {
         val index = floor(fraction).toInt().coerceIn(0, count - 1)
@@ -119,9 +132,39 @@ internal class GridPlacement(
         return row to column
     }
 
+    /** Where the corner at [row] and [column] (see [GuideLine]) is in the viewport. */
+    fun corner(row: Int, column: Int) = Offset(
+        offset.x + columnAxis.boundaryCenter(column, cellPx),
+        offset.y + rowAxis.boundaryCenter(row, cellPx),
+    )
+
+    /** The corner closest to [position] in the viewport as (row, column); outside the grid, the closest one on its edge. */
+    fun cornerAt(position: Offset): Pair<Int, Int> =
+        rowAxis.nearestBoundary(position.y - offset.y, cellPx) to columnAxis.nearestBoundary(position.x - offset.x, cellPx)
+
+    /** The one of [guides] closest to [position] in the viewport, if it is at most [reach] pixels away. */
+    fun guideAt(guides: List<GuideLine>, position: Offset, reach: Float): GuideLine? = guides
+        .map { it to distanceToSegment(position, corner(it.fromRow, it.fromColumn), corner(it.toRow, it.toColumn)) }
+        .filter { it.second <= reach }
+        .minByOrNull { it.second }
+        ?.first
+
     fun visibleColumns(viewportWidth: Float) = columnAxis.visibleCells(offset.x, viewportWidth, cellPx)
 
     fun visibleRows(viewportHeight: Float) = rowAxis.visibleCells(offset.y, viewportHeight, cellPx)
+}
+
+/** How far [point] is from the line segment from [start] to [end]. */
+internal fun distanceToSegment(point: Offset, start: Offset, end: Offset): Float {
+    val along = end - start
+    val lengthSquared = along.x * along.x + along.y * along.y
+    val t = if (lengthSquared == 0f) {
+        0f
+    } else {
+        (((point.x - start.x) * along.x + (point.y - start.y) * along.y) / lengthSquared).coerceIn(0f, 1f)
+    }
+    val closest = start + along * t
+    return hypot(point.x - closest.x, point.y - closest.y)
 }
 
 /**

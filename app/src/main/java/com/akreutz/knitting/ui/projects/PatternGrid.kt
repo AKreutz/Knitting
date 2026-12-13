@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.akreutz.knitting.data.GuideLine
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.ui.theme.Spacing
 
@@ -47,12 +48,16 @@ private val MaxCellSize = 40.dp
 private const val MinZoom = 0.1f
 private const val MaxZoom = 4f
 
+/** How far from a guide line a tap still removes it, at least; on large cells it is a share of the cell. */
+private val GuideTapReach = 12.dp
+private const val GuideTapReachPerCell = 0.35f
+
 /** The grid's viewport never grows taller than this, so tall grids pan instead of filling the screen. */
 private val MaxViewportHeight = 360.dp
 
 /**
- * A rows × columns grid the user paints by tapping or dragging, with the tools underneath: the colors and the
- * stitch symbols, one of these layers at a time. A grid without [onCellsChange] is only shown, without the tools and
+ * A rows × columns grid the user paints by tapping or dragging, with the tools underneath: the colors, the stitch
+ * symbols and the guide lines drawn over them, one of these layers at a time. A grid without [onCellsChange] is only shown, without the tools and
  * the Edit button. The bottom [completedRows] rows, which are knitted first, are dimmed to mark them as done.
  *
  * The cells are drawn in `PatternGridDrawing.kt`, the stitch symbols in `StitchSymbols.kt` and the tools are in
@@ -65,6 +70,7 @@ internal fun PatternGrid(
     storedStitches: String?,
     storedColors: String?,
     storedCustomColors: String?,
+    storedGuides: String?,
     modifier: Modifier = Modifier,
     /** Called with the whole grid after every tap or drag that paints; without it the grid is only shown. */
     onCellsChange: ((PaintedGrid) -> Unit)? = null,
@@ -72,8 +78,8 @@ internal fun PatternGrid(
 ) {
     val editable = onCellsChange != null
     // Painting edits this local copy so drags stay smooth; it is saved when the gesture ends.
-    var grid by remember(storedStitches, storedColors, storedCustomColors, rows, columns) {
-        mutableStateOf(PaintedGrid.of(rows, columns, storedStitches, storedColors, storedCustomColors))
+    var grid by remember(storedStitches, storedColors, storedCustomColors, storedGuides, rows, columns) {
+        mutableStateOf(PaintedGrid.of(rows, columns, storedStitches, storedColors, storedCustomColors, storedGuides))
     }
     // The fixed colors, followed by the ones the user added.
     val palette = remember(grid.customColors) { PatternPalette + grid.customColors.map { yarnColorOrNull(it) } }
@@ -183,8 +189,26 @@ internal fun PatternGrid(
             }
         }
     }
+    // A guide line goes from the corner nearest to where the drag starts to the one nearest to the finger, and is
+    // shown while it is drawn. Ending on the corner it started from draws none.
+    var guideStroke by remember { mutableStateOf<GuideStroke?>(null) }
+    val drawGuide by rememberUpdatedState<(Offset) -> Unit> { position ->
+        val (row, column) = placement().cornerAt(position)
+        val stroke = guideStroke ?: GuideStroke(grid, row, column).also { guideStroke = it }
+        val line = GuideLine.between(stroke.row, stroke.column, row, column)
+        grid = if (line.fits(rows, columns) && line !in stroke.before.guides) {
+            stroke.before.copy(guides = stroke.before.guides + line)
+        } else {
+            stroke.before
+        }
+    }
+    val removeGuide by rememberUpdatedState<(Offset) -> Unit> { position ->
+        val reach = maxOf(with(density) { GuideTapReach.toPx() }, cellPx * GuideTapReachPerCell)
+        placement().guideAt(grid.guides, position, reach)?.let { grid = grid.withGuideToggled(it) }
+    }
     val commit by rememberUpdatedState {
         crossStroke = null
+        guideStroke = null
         onCellsChange?.invoke(grid)
     }
 
@@ -220,7 +244,8 @@ internal fun PatternGrid(
                                     onTransform = { centroid, panChange, zoomChange ->
                                         transform(centroid, panChange, zoomChange)
                                     },
-                                    onPaint = { paint(it) },
+                                    onPaint = { if (selectedTool == GridTool.Guide) drawGuide(it) else paint(it) },
+                                    onTap = { if (selectedTool == GridTool.Guide) removeGuide(it) else paint(it) },
                                     onPaintEnd = { commit() },
                                 ),
                         ) {
@@ -246,8 +271,9 @@ internal fun PatternGrid(
                 onEditingChange = { if (it) startEditing() else saved = true },
                 layer = layer,
                 onLayerSelect = {
-                    // The selected tool would no longer be shown, so painting on with it would surprise.
-                    if (it != layer) selectedTool = GridTool.Pan
+                    // The selected tool would no longer be shown, so painting on with it would surprise. The guide
+                    // lines have only the one tool, which is ready at once.
+                    if (it != layer) selectedTool = if (it == GridLayer.Guides) GridTool.Guide else GridTool.Pan
                     layer = it
                 },
                 panSelected = selectedTool == GridTool.Pan,
@@ -290,12 +316,15 @@ internal fun PatternGrid(
 /** Where a stroke with a cross tool started, and the grid before it. */
 private class CrossStroke(val before: PaintedGrid, val row: Int, val column: Int)
 
+/** The corner a guide line is drawn from, and the grid before it. */
+private class GuideStroke(val before: PaintedGrid, val row: Int, val column: Int)
+
 /** The grid with the cell at [row] and [column] painted with [tool]; panning paints nothing. */
 private fun PaintedGrid.painted(row: Int, column: Int, tool: GridTool): PaintedGrid {
     val index = row * columns + column
     fun String.painted(value: Int) = replaceRange(index, index + 1, value.digitToChar(PaintedGrid.CELL_RADIX).toString())
     return when (tool) {
-        GridTool.Pan -> this
+        GridTool.Pan, GridTool.Guide -> this
         is GridTool.Stitch -> copy(stitches = stitches.painted(tool.value))
         is GridTool.Paint -> copy(colors = colors.painted(tool.color))
     }
@@ -303,7 +332,7 @@ private fun PaintedGrid.painted(row: Int, column: Int, tool: GridTool): PaintedG
 
 /**
  * What a touch on the grid does: nothing while [saved], so swipes fall through to the list; pinching and panning with the
- * pan [tool]; otherwise painting, a cell at a time by tapping or along a drag, with [onPaintEnd] after each gesture.
+ * pan [tool]; otherwise [onTap] for a tap and [onPaint] along a drag, with [onPaintEnd] after each gesture.
  */
 private fun Modifier.gridInput(
     saved: Boolean,
@@ -311,6 +340,7 @@ private fun Modifier.gridInput(
     keys: Array<Any>,
     onTransform: (centroid: Offset, panChange: Offset, zoomChange: Float) -> Unit,
     onPaint: (Offset) -> Unit,
+    onTap: (Offset) -> Unit,
     onPaintEnd: () -> Unit,
 ): Modifier = when {
     saved -> this
@@ -321,7 +351,7 @@ private fun Modifier.gridInput(
     else -> this
         .pointerInput(*keys) {
             detectTapGestures { position ->
-                onPaint(position)
+                onTap(position)
                 onPaintEnd()
             }
         }

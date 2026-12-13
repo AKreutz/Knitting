@@ -154,6 +154,7 @@ internal fun StepRow(
                             storedStitches = step.patternStitches,
                             storedColors = step.patternColors,
                             storedCustomColors = step.patternCustomColors,
+                            storedGuides = step.patternGuides,
                             modifier = Modifier.padding(Spacing.md),
                         )
                     }

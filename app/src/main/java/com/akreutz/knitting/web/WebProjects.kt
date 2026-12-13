@@ -108,6 +108,7 @@ class WebProjects(private val repository: ProjectRepository) {
         val grid = paintedGrid()?.withoutUnusedColors()
         return copy(
             patternStitches = grid?.storedStitches, patternColors = grid?.storedColors, patternCustomColors = grid?.storedCustomColors,
+            patternGuides = grid?.storedGuides,
         )
     }
 

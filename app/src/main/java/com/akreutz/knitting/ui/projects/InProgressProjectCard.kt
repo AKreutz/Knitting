@@ -342,6 +342,7 @@ private fun CurrentStepPanel(
                         storedStitches = step.patternStitches,
                         storedColors = step.patternColors,
                         storedCustomColors = step.patternCustomColors,
+                        storedGuides = step.patternGuides,
                         completedRows = tracked.patternRow,
                         modifier = Modifier.padding(top = Spacing.sm),
                     )

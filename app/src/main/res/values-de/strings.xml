@@ -163,10 +163,10 @@
     <string name="import_grid">Aus Datei importieren…</string>
     <string name="import_grid_failed">Das ist keine gültige Rasterdatei</string>
     <string name="grid_loss_title">Teil des Rasters verwerfen?</string>
-    <string name="grid_loss_message">Diese Änderung entfernt ausgefüllte Felder aus dem Raster.</string>
+    <string name="grid_loss_message">Diese Änderung entfernt ausgefüllte Felder oder Hilfslinien aus dem Raster.</string>
     <string name="grid_loss_confirm">Verwerfen</string>
     <string name="replace_grid_title">Raster ersetzen?</string>
-    <string name="replace_grid_message">Die ausgefüllten Felder werden überschrieben.</string>
+    <string name="replace_grid_message">Die ausgefüllten Felder und Hilfslinien werden überschrieben.</string>
     <string name="replace_grid_confirm">Ersetzen</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Farbe %1$d</string>
@@ -178,6 +178,9 @@
     <string name="grid_layer">Ebene</string>
     <string name="grid_layer_stitches">Maschen</string>
     <string name="grid_layer_colors">Farben</string>
+    <string name="grid_layer_guides">Hilfslinien</string>
+    <string name="guide_tool">Hilfslinie zeichnen</string>
+    <string name="guide_hint">Von Ecke zu Ecke ziehen, um eine Linie zu zeichnen. Auf eine Linie tippen, um sie zu entfernen.</string>
     <string name="stitch_knit">Rechts</string>
     <string name="stitch_purl">Links</string>
     <string name="stitch_cross_left">Nach links kreuzen</string>

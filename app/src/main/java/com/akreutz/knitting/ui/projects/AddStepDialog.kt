@@ -126,7 +126,7 @@ fun AddStepDialog(
     val initialGrid = remember(initial) { initial?.paintedGrid() }
     var grid by rememberSaveable { mutableStateOf(initialGrid) }
     val fittedGrid = gridSize?.let { (r, c) -> grid?.resizedTo(r, c) }
-    val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.paintedCount > 0 } != initialGrid
+    val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.contentCount > 0 } != initialGrid
     val newStep = StepInput(
         name = name,
         type = type,
@@ -160,7 +160,7 @@ fun AddStepDialog(
     }
 
     fun replaceGrid(new: PaintedGrid) {
-        if ((grid?.paintedCount ?: 0) > 0) pendingGrid = new else useGrid(new)
+        if ((grid?.contentCount ?: 0) > 0) pendingGrid = new else useGrid(new)
     }
 
     FormDialog(
@@ -169,8 +169,8 @@ fun AddStepDialog(
         confirmEnabled = newStep != null,
         onConfirm = {
             newStep?.let { step ->
-                val kept = step.paintedGrid()?.paintedCount ?: 0
-                if (kept < (grid?.paintedCount ?: 0)) confirmGridLoss = true else onConfirm(step)
+                val kept = step.paintedGrid()?.contentCount ?: 0
+                if (kept < (grid?.contentCount ?: 0)) confirmGridLoss = true else onConfirm(step)
             }
         },
         onDismiss = { if (gridChanged) confirmDiscard = true else onDismiss() },
@@ -349,6 +349,7 @@ fun AddStepDialog(
                             storedStitches = fittedGrid?.storedStitches,
                             storedColors = fittedGrid?.storedColors,
                             storedCustomColors = fittedGrid?.storedCustomColors,
+                            storedGuides = fittedGrid?.storedGuides,
                             onCellsChange = { grid = it },
                             modifier = Modifier.padding(Spacing.md),
                         )

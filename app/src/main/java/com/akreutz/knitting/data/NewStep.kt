@@ -22,6 +22,7 @@ data class NewStep(
     val patternStitches: String? = null,
     val patternColors: String? = null,
     val patternCustomColors: String? = null,
+    val patternGuides: String? = null,
     val trackInCm: Boolean = false,
     val targetMm: Int? = null,
 ) : Serializable
@@ -45,6 +46,7 @@ fun Step.toNewStep() = NewStep(
     patternStitches = patternStitches,
     patternColors = patternColors,
     patternCustomColors = patternCustomColors,
+    patternGuides = patternGuides,
     trackInCm = trackInCm,
     targetMm = targetMm,
 )
@@ -70,6 +72,7 @@ fun NewStep.toStep(projectId: Long, partId: Long) = Step(
     patternStitches = patternStitches,
     patternColors = patternColors,
     patternCustomColors = patternCustomColors,
+    patternGuides = patternGuides,
     trackInCm = trackInCm,
     targetMm = targetMm,
 )

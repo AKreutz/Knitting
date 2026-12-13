@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -14,10 +15,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.akreutz.knitting.data.GuideLine
 import com.akreutz.knitting.data.PaintedGrid
 
 /** Laid over the completed rows so they read as done while keeping their colors and symbols. */
 private val CompletedRowCover = Color.Black.copy(alpha = 0.5f)
+
+/**
+ * Guide lines are one bold color that stands out from the yarn colors, with a light edge that keeps them apart from
+ * cells of a similar color. The browser draws them in the same colors.
+ */
+internal val GuideLineColor = Color(0xFFD7263D)
+private val GuideLineEdge = Color(0xFFFBF5EC)
+
+/** The width of a guide line: a share of the cell, within these bounds, so it neither swamps small cells nor gets lost. */
+private val MinGuideWidth = 1.5.dp
+private val MaxGuideWidth = 3.dp
+private const val GuideWidthPerCell = 0.12f
 
 /** Space reserved left of and below the viewport for the row and column numbers. */
 internal val MinAxisGutter = 12.dp
@@ -42,8 +56,8 @@ internal fun PaintedGrid.stitchAt(row: Int, column: Int) = stitches[row * column
 internal fun PaintedGrid.colorAt(row: Int, column: Int) = colors[row * columns + column].digitToInt(PaintedGrid.CELL_RADIX)
 
 /**
- * Draws [grid] where [placement] puts it: the cells with their colors and symbols, the lines between them, and a cover
- * over the bottom [completedRows] rows. [palette] holds the color of each color index. Only the cells inside the
+ * Draws [grid] where [placement] puts it: the cells with their colors and symbols, the lines between them, a cover
+ * over the bottom [completedRows] rows and the guide lines on top. [palette] holds the color of each color index. Only the cells inside the
  * viewport are drawn, which matters for large grids.
  */
 internal fun DrawScope.drawPatternGrid(
@@ -67,6 +81,24 @@ internal fun DrawScope.drawPatternGrid(
             Offset(placement.offset.x, top),
             Size(placement.width, placement.offset.y + placement.height - top),
         )
+    }
+    drawGuides(grid.guides, placement)
+}
+
+/** Draws each guide line from corner to corner, over everything else so it stays clear on finished rows too. */
+private fun DrawScope.drawGuides(guides: List<GuideLine>, placement: GridPlacement) {
+    val width = (placement.cellPx * GuideWidthPerCell).coerceIn(MinGuideWidth.toPx(), MaxGuideWidth.toPx())
+    val edge = width + 2.dp.toPx()
+    for (color in listOf(GuideLineEdge, GuideLineColor)) {
+        for (line in guides) {
+            drawLine(
+                color = color,
+                start = placement.corner(line.fromRow, line.fromColumn),
+                end = placement.corner(line.toRow, line.toColumn),
+                strokeWidth = if (color == GuideLineEdge) edge else width,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 

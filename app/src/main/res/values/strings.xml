@@ -162,10 +162,10 @@
     <string name="import_grid">Import from file…</string>
     <string name="import_grid_failed">That file isn\'t a valid grid</string>
     <string name="grid_loss_title">Discard part of the grid?</string>
-    <string name="grid_loss_message">This change removes painted cells from the grid.</string>
+    <string name="grid_loss_message">This change removes painted cells or guide lines from the grid.</string>
     <string name="grid_loss_confirm">Discard</string>
     <string name="replace_grid_title">Replace grid?</string>
-    <string name="replace_grid_message">The painted cells will be overwritten.</string>
+    <string name="replace_grid_message">The painted cells and guide lines will be overwritten.</string>
     <string name="replace_grid_confirm">Replace</string>
     <string name="pattern_size">%1$d × %2$d</string>
     <string name="pattern_color">Color %1$d</string>
@@ -177,6 +177,9 @@
     <string name="grid_layer">Layer</string>
     <string name="grid_layer_stitches">Stitches</string>
     <string name="grid_layer_colors">Colors</string>
+    <string name="grid_layer_guides">Guide lines</string>
+    <string name="guide_tool">Draw guide line</string>
+    <string name="guide_hint">Drag from corner to corner to draw a line. Tap a line to remove it.</string>
     <string name="stitch_knit">Knit</string>
     <string name="stitch_purl">Purl</string>
     <string name="stitch_cross_left">Cross left</string>

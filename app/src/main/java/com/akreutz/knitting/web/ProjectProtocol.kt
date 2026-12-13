@@ -1,5 +1,6 @@
 package com.akreutz.knitting.web
 
+import com.akreutz.knitting.data.GuideLine
 import com.akreutz.knitting.data.MAX_PART_COUNT
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Part
@@ -34,7 +35,8 @@ data class SaveStep(val id: Long?, val input: StepInput, val grid: PaintedGrid?)
 /**
  * The JSON of projects for the browser page. Null fields are left out when writing and read as null.
  * See the project form's page for the shapes: a list `{"projects": [...]}`, a project with its parts and steps, and a
- * pattern step's `"grid"` with `rows`, `cols`, `stitches`, `colors`, `colorNames` and `customColors`.
+ * pattern step's `"grid"` with `rows`, `cols`, `stitches`, `colors`, `colorNames`, `customColors` and `guides`, the guide lines as `[row, column, row, column]` of their two
+ * corners.
  */
 object ProjectProtocol {
     fun encodeList(projects: List<Project>, parts: List<Part>, steps: List<Step>): String {
@@ -97,7 +99,9 @@ object ProjectProtocol {
         val rows = step.patternRows
         val columns = step.patternColumns
         if (step.type == StepType.Pattern && rows != null && columns != null) {
-            val grid = PaintedGrid.of(rows, columns, step.patternStitches, step.patternColors, step.patternCustomColors)
+            val grid = PaintedGrid.of(
+                rows, columns, step.patternStitches, step.patternColors, step.patternCustomColors, step.patternGuides,
+            )
             val shades = JSONArray()
             grid.customColors.forEach { shades.put(yarnColorOrNull(it)?.let { c -> WebProtocol.hex(c) } ?: JSONObject.NULL) }
             json.put(
@@ -108,10 +112,18 @@ object ProjectProtocol {
                     .put("stitches", grid.stitches)
                     .put("colors", grid.colors)
                     .put("colorNames", JSONArray(grid.customColors))
-                    .put("customColors", shades),
+                    .put("customColors", shades)
+                    .put("guides", encodeGuides(grid.guides)),
             )
         }
         return json
+    }
+
+    /** The guide lines as `[[row, column, row, column], …]`. */
+    fun encodeGuides(guides: List<GuideLine>): JSONArray {
+        val list = JSONArray()
+        guides.forEach { list.put(JSONArray().put(it.fromRow).put(it.fromColumn).put(it.toRow).put(it.toColumn)) }
+        return list
     }
 
     /** The project to save, or null when [body] is not valid JSON of the shape or has a value the form would refuse. */
@@ -177,7 +189,19 @@ object ProjectProtocol {
         val stitches = json.getString("stitches")
         val colors = json.getString("colors")
         val names = json.optJSONArray("colorNames")
-        return PaintedGrid(rows, columns, stitches, colors, List(names?.length() ?: 0) { names!!.getString(it) })
+        val guides = json.optJSONArray("guides")
+        return PaintedGrid(
+            rows,
+            columns,
+            stitches,
+            colors,
+            List(names?.length() ?: 0) { names!!.getString(it) },
+            List(guides?.length() ?: 0) { i ->
+                val line = guides!!.getJSONArray(i)
+                if (line.length() != 4) throw JSONException("A guide line has four numbers")
+                GuideLine.between(line.getInt(0), line.getInt(1), line.getInt(2), line.getInt(3))
+            },
+        )
     }
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)

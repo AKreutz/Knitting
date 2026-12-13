@@ -449,6 +449,15 @@ class RepositoryTest {
     }
 
     @Test
+    fun guideLinesAreKeptWithTheGrid() = runBlocking {
+        val step = patternStep().copy(patternGuides = "0,0,2,2;1,0,1,2")
+        projects.add("Hat", "", listOf(step))
+        val stored = dao.getAllSteps().single()
+        assertEquals("0,0,2,2;1,0,1,2", stored.patternGuides)
+        assertEquals(2, stored.toNewStep().paintedGrid()?.guides?.size)
+    }
+
+    @Test
     fun unusedAddedColorsGoAway() {
         val grid = PaintedGrid(1, 4, "0000", "0631", listOf("Navy", "Teal", "Olive"))
         assertEquals(PaintedGrid(1, 4, "0000", "0431", listOf("Olive")), grid.withoutUnusedColors())

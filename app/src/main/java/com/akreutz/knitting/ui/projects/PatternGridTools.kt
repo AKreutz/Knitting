@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatColorReset
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.AlertDialog
@@ -75,19 +77,25 @@ import com.akreutz.knitting.ui.theme.Spacing
 /** Size of the dots showing which colors a saved grid uses. */
 private val UsedColorDotSize = 18.dp
 
-/** The part of the cells the tools paint; the user picks one and gets its tools. */
+/** What the tools change: a part of the cells, or the guide lines over them; the user picks one and gets its tools. */
 internal enum class GridLayer(@param:StringRes val labelRes: Int) {
     Stitches(R.string.grid_layer_stitches),
     Colors(R.string.grid_layer_colors),
+    Guides(R.string.grid_layer_guides),
 }
 
-/** What a touch on the grid does while editing. Stitches and colors are painted independently of each other. */
+/**
+ * What a touch on the grid does while editing. Stitches and colors are painted independently of each other; guide lines
+ * are drawn by dragging and removed by tapping them.
+ */
 internal sealed interface GridTool {
     data object Pan : GridTool
 
     data class Stitch(val value: Int) : GridTool
 
     data class Paint(val color: Int) : GridTool
+
+    data object Guide : GridTool
 }
 
 /**
@@ -202,7 +210,8 @@ private fun UsedColorDots(usedColors: List<IndexedValue<Color>>, customColors: L
 
 /**
  * The tools of [layer], below the grid as everything together is wider than a phone: the stitches, labeled as the
- * symbols don't explain themselves, or the colors of [palette] with a button to add one.
+ * symbols don't explain themselves, the colors of [palette] with a button to add one, or the guide line tool with how
+ * to use it.
  */
 @Composable
 internal fun LayerTools(
@@ -251,6 +260,27 @@ internal fun LayerTools(
                     ToolIcon(Icons.Filled.Add)
                 }
             }
+        }
+        GridLayer.Guides -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolSwatch(
+                    selected = selectedTool == GridTool.Guide,
+                    background = MaterialTheme.colorScheme.surface,
+                    label = stringResource(R.string.guide_tool),
+                    onClick = { onToolSelect(GridTool.Guide) },
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, tint = GuideLineColor, modifier = Modifier.size(18.dp))
+                }
+                Text(text = stringResource(R.string.guide_tool), style = MaterialTheme.typography.labelMedium)
+            }
+            Text(
+                text = stringResource(R.string.guide_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

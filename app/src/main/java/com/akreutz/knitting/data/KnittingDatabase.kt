@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class], version = 26, exportSchema = true)
+@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class], version = 27, exportSchema = true)
 abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
@@ -141,6 +141,13 @@ abstract class KnittingDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the guide lines drawn over a pattern grid. */
+        private val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE steps ADD COLUMN patternGuides TEXT")
+            }
+        }
+
         /** Opens the database; [DataContainer] holds the one the app uses. */
         internal fun build(context: Context): KnittingDatabase =
             Room.databaseBuilder(
@@ -152,7 +159,7 @@ abstract class KnittingDatabase : RoomDatabase() {
                 .fallbackToDestructiveMigrationFrom(true, *IntArray(18) { it + 1 })
                 .addMigrations(
                     MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
-                    MIGRATION_25_26,
+                    MIGRATION_25_26, MIGRATION_26_27,
                 )
                 // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
                 .setJournalMode(JournalMode.TRUNCATE)

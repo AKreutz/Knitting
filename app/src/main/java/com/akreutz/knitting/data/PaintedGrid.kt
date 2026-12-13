@@ -3,9 +3,44 @@ package com.akreutz.knitting.data
 import java.io.Serializable
 
 /**
+ * A straight guide line drawn over a grid from one corner of its cells to another, in any direction. Corners are counted
+ * from the top left like the cells: row 0 is the top edge and row `rows` the bottom one, column 0 the left edge and
+ * column `columns` the right one. Made with [between], the ends are in order, so a line equals itself drawn backwards.
+ */
+data class GuideLine(val fromRow: Int, val fromColumn: Int, val toRow: Int, val toColumn: Int) : Serializable {
+    /** Whether both ends are corners of a grid of [rows] × [columns] cells and are not the same corner. */
+    fun fits(rows: Int, columns: Int): Boolean =
+        fromRow in 0..rows && toRow in 0..rows && fromColumn in 0..columns && toColumn in 0..columns &&
+            (fromRow != toRow || fromColumn != toColumn)
+
+    /** The line moved by [rows] and [columns] corners. */
+    fun shifted(rows: Int, columns: Int) = GuideLine(fromRow + rows, fromColumn + columns, toRow + rows, toColumn + columns)
+
+    companion object {
+        /** The line between the corners ([row1], [column1]) and ([row2], [column2]), whichever way it was drawn. */
+        fun between(row1: Int, column1: Int, row2: Int, column2: Int): GuideLine =
+            if (row1 < row2 || row1 == row2 && column1 <= column2) {
+                GuideLine(row1, column1, row2, column2)
+            } else {
+                GuideLine(row2, column2, row1, column1)
+            }
+
+        /** The stored [text], "row,column,row,column" per line, lines separated by ";"; parts that are not that are skipped. */
+        fun parseAll(text: String?): List<GuideLine> = text.orEmpty().split(';').mapNotNull { part ->
+            val numbers = part.split(',').map { it.trim().toIntOrNull() ?: return@mapNotNull null }
+            if (numbers.size != 4) null else between(numbers[0], numbers[1], numbers[2], numbers[3])
+        }
+
+        /** [lines] as [parseAll] reads them; null when there are none. */
+        fun storeAll(lines: List<GuideLine>): String? =
+            lines.joinToString(";") { "${it.fromRow},${it.fromColumn},${it.toRow},${it.toColumn}" }.ifEmpty { null }
+    }
+}
+
+/**
  * A pattern step's grid. Every cell has a stitch and a color, held in [stitches] and [colors] with one digit per cell,
  * row by row; '0' is a knit stitch and no color. The digits are of base 36. After none and the fixed ones, the colors count
- * through [customColors], the names of the colors the user added.
+ * through [customColors], the names of the colors the user added. [guides] are lines drawn over the cells.
  */
 data class PaintedGrid(
     val rows: Int,
@@ -13,9 +48,16 @@ data class PaintedGrid(
     val stitches: String,
     val colors: String,
     val customColors: List<String> = emptyList(),
+    val guides: List<GuideLine> = emptyList(),
 ) : Serializable {
     /** How many cells have a stitch other than knit or a color. */
     val paintedCount: Int get() = stitches.indices.count { stitches[it] != '0' || colors[it] != '0' }
+
+    /** How many painted cells and guide lines the grid has: what replacing or cropping it could lose. */
+    val contentCount: Int get() = paintedCount + guides.size
+
+    /** The guide lines as a step stores them: null when there are none. */
+    val storedGuides: String? get() = GuideLine.storeAll(guides)
 
     /** The stitches as a step stores them: null when all are knit. */
     val storedStitches: String? get() = stitches.takeIf(::isPainted)
@@ -43,7 +85,8 @@ data class PaintedGrid(
 
     /**
      * The grid with another size. It keeps its bottom right corner, where the rows and columns are counted from, and is
-     * cropped or filled up with empty cells at the top and left.
+     * cropped or filled up with empty cells at the top and left. Guide lines move with the cells; those that no longer fit
+     * are dropped.
      */
     fun resizedTo(rows: Int, columns: Int): PaintedGrid {
         val emptyRow = "0".repeat(columns)
@@ -55,8 +98,13 @@ data class PaintedGrid(
                 cells.substring(row * this.columns, (row + 1) * this.columns).takeLast(columns).padStart(columns, '0')
             }
         }.joinToString("")
-        return PaintedGrid(rows, columns, resize(stitches), resize(colors), customColors)
+        val guides = guides.map { it.shifted(rows - this.rows, columns - this.columns) }.filter { it.fits(rows, columns) }
+        return PaintedGrid(rows, columns, resize(stitches), resize(colors), customColors, guides)
     }
+
+    /** The grid with [line] added, or without it if it is already there. */
+    fun withGuideToggled(line: GuideLine): PaintedGrid =
+        copy(guides = if (line in guides) guides - line else guides + line)
 
     companion object {
         /** A cell's stitch and its color are one digit of this base each. */
@@ -69,26 +117,37 @@ data class PaintedGrid(
 
         private fun isPainted(cells: String) = cells.any { it != '0' }
 
-        /** The grid with these stored cells; a layer that is missing or doesn't fit the size is empty. */
+        /**
+         * The grid with these stored cells and lines; a layer that is missing or doesn't fit the size is empty, and lines
+         * that don't fit are left out.
+         */
         fun of(
             rows: Int,
             columns: Int,
             stitches: String?,
             colors: String?,
             customColors: String? = null,
+            guides: String? = null,
         ): PaintedGrid {
             val size = rows * columns
             fun layer(stored: String?) = stored?.takeIf { it.length == size } ?: "0".repeat(size)
-            return PaintedGrid(rows, columns, layer(stitches), layer(colors), customColors?.split("\n").orEmpty())
+            return PaintedGrid(
+                rows,
+                columns,
+                layer(stitches),
+                layer(colors),
+                customColors?.split("\n").orEmpty(),
+                GuideLine.parseAll(guides).filter { it.fits(rows, columns) }.distinct(),
+            )
         }
     }
 }
 
-/** The grid of a pattern step, or null when nothing is painted in it. */
+/** The grid of a pattern step, or null when nothing is painted or drawn in it. */
 fun NewStep.paintedGrid(): PaintedGrid? {
     if (type != StepType.Pattern) return null
     val rows = patternRows ?: return null
     val columns = patternColumns ?: return null
-    return PaintedGrid.of(rows, columns, patternStitches, patternColors, patternCustomColors)
-        .takeIf { it.paintedCount > 0 }
+    return PaintedGrid.of(rows, columns, patternStitches, patternColors, patternCustomColors, patternGuides)
+        .takeIf { it.contentCount > 0 }
 }

@@ -46,6 +46,7 @@ fun StepInput.toNewStep(grid: PaintedGrid?): NewStep? {
                 patternStitches = saved?.storedStitches,
                 patternColors = saved?.storedColors,
                 patternCustomColors = saved?.storedCustomColors,
+                patternGuides = saved?.storedGuides,
                 trackInCm = trackInCm,
                 targetMm = if (trackInCm) length else null,
             )

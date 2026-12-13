@@ -66,6 +66,11 @@ data class Step(
     val patternColors: String? = null,
     /** Pattern: the names of the colors the user added to the grid, one per line. Null when there are none. */
     val patternCustomColors: String? = null,
+    /**
+     * Pattern: the guide lines drawn over the grid, each "row,column,row,column" of its two corners (see GuideLine), joined
+     * by ";". Null when there are none.
+     */
+    val patternGuides: String? = null,
     /** Plain rows: the stitch sequence worked. */
     val rowPattern: RowPattern? = null,
     /** Special: free-text description of what to do. */

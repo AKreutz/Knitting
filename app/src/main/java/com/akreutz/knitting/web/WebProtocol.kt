@@ -2,6 +2,7 @@ package com.akreutz.knitting.web
 
 import androidx.compose.ui.graphics.Color
 import com.akreutz.knitting.data.ActiveProject
+import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.StepType
@@ -25,7 +26,8 @@ data class WebStep(val stepId: Long, val delta: Int)
  * `"color"`, `"shade"` (`#rrggbb`, only for a color name the app knows), `"rowPattern"` and `"details"` (`{"k": method, needle,
  * shaping or description, "v": the entered text}`)
  * where the step has them, `"cols"` on a pattern step with a grid, with its `"stitches"` and `"colors"` as stored in the step and the shades of
- * its added colors as `"customColors"`,
+ * its added colors as `"customColors"`, and its guide lines as `"guides"` (`[[row, column, row, column], …]`, see
+ * ProjectProtocol),
  * `"row"` and `"rows"` on pattern steps, `"round"` and `"every"` (rounds since the last one, and the interval) on
  * increases and decreases worked every few rounds, and `"cm": true` when the counts are millimeters; `{"project": null}` when no
  * project is in progress. `inc` and `dec` are how much one tap adds or removes, as for the watch.
@@ -75,6 +77,8 @@ object WebProtocol {
                     }
                     fields += """"customColors":[$shades]"""
                 }
+                val guides = PaintedGrid.of(rows, columns, null, null, guides = step.patternGuides).guides
+                if (guides.isNotEmpty()) fields += """"guides":${ProjectProtocol.encodeGuides(guides)}"""
             }
         }
         if (step.usesShapingRounds()) {

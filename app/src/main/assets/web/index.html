@@ -172,6 +172,7 @@
   .gactions .gadd input { width: 15em; height: 40px; }
   .gactions .tbtn { height: 40px; min-width: 0; padding: 0 14px; font-size: .9375rem; }
   .ed .gactions select.gcopy { width: auto; max-width: 16em; height: 40px; }
+  .ghint { font-size: .875rem; color: var(--taupe); }
   .gmsg { margin: 4px 0 0; color: var(--error); font-size: .875rem; }
   .gmsg:empty { display: none; }
   .gedit .gpaint { touch-action: none; cursor: crosshair; user-select: none; }
@@ -406,8 +407,12 @@ function stitchIcon(v) {
   }
   return svg;
 }
+// Guide lines are one bold color with a light edge, as in the app.
+const GUIDE_COLOR = '#D7263D', GUIDE_EDGE = '#FBF5EC';
 function patternGrid(step) {
   const rows = step.rows, cols = step.cols, C = 40, gutter = 8 * String(rows).length + 12, labelH = 18;
+  // Each guide line is [row, col, row, col] of the corners it joins, counted from the top left.
+  let guides = step.guides || [];
   // The fixed colors, followed by the ones added in the app.
   let palette = PALETTE.concat(step.customColors || []);
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
@@ -483,6 +488,19 @@ function patternGrid(step) {
   for (let r = 0; r < rows; r++) svg.append(crossRows[r] = drawCrosses(r));
   const done = Math.min(step.row, rows);
   if (done) svg.append(svgEl('rect', { x: gutter, y: (rows - done) * C, width: cols * C, height: done * C, fill: 'rgba(0,0,0,.5)' }));
+  // The guide lines over everything, so they stay clear on finished rows too; their width is in screen pixels.
+  const guideWidth = Math.max(1.5 / scale, Math.min(3 / scale, C * .12));
+  function drawGuides() {
+    const g = svgEl('g');
+    for (const [stroke, width] of [[GUIDE_EDGE, guideWidth + 2 / scale], [GUIDE_COLOR, guideWidth]]) {
+      for (const [r1, c1, r2, c2] of guides) g.append(svgEl('line', {
+        x1: gutter + c1 * C, y1: r1 * C, x2: gutter + c2 * C, y2: r2 * C, stroke, 'stroke-width': width, 'stroke-linecap': 'round'
+      }));
+    }
+    return g;
+  }
+  let guideLayer = drawGuides();
+  svg.append(guideLayer);
   const font = 10 / scale;
   const label = (text, x, y, anchor) => {
     const t = svgEl('text', { x, y, 'text-anchor': anchor, 'dominant-baseline': 'central', 'font-size': font, fill: '#6B5A4B' });
@@ -497,6 +515,13 @@ function patternGrid(step) {
   // Shows other cells of the same size, redrawing only the rows that differ; the color dots below stay as they were.
   wrap.update = next => {
     const was = { stitches, colors };
+    const nextGuides = next.guides || [];
+    if (JSON.stringify(nextGuides) !== JSON.stringify(guides)) {
+      guides = nextGuides;
+      const again = drawGuides();
+      guideLayer.replaceWith(again);
+      guideLayer = again;
+    }
     stitches = next.stitches;
     colors = next.colors;
     palette = PALETTE.concat(next.customColors || []);

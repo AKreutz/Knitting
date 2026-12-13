@@ -26,7 +26,7 @@ const TP = de ? {
   grid: 'Musterraster',
   gridNeedsSize: 'Gib Reihen und Spalten ein, um das Raster zu sehen.',
   gridLoss: 'Dadurch wird das Mustergitter entfernt.',
-  gridCrop: 'Teil des Rasters verwerfen? Diese Änderung entfernt ausgefüllte Felder aus dem Raster.',
+  gridCrop: 'Teil des Rasters verwerfen? Diese Änderung entfernt ausgefüllte Felder oder Hilfslinien aus dem Raster.',
   save: 'Speichern', cancel: 'Abbrechen', saving: 'Wird gespeichert…', saved: 'Gespeichert.', reload: 'Neu laden',
   discard: 'Änderungen verwerfen?',
   changed: 'Dieses Projekt wurde auf dem Handy geändert. Lade es neu, um die Änderungen zu sehen; deine Änderungen hier gehen verloren.',
@@ -60,7 +60,7 @@ const TP = de ? {
   grid: 'Pattern grid',
   gridNeedsSize: 'Enter the rows and columns to see the grid.',
   gridLoss: 'This removes the pattern grid.',
-  gridCrop: 'Discard part of the grid? This change removes painted cells from the grid.',
+  gridCrop: 'Discard part of the grid? This change removes painted cells or guide lines from the grid.',
   save: 'Save', cancel: 'Cancel', saving: 'Saving…', saved: 'Saved.', reload: 'Reload',
   discard: 'Discard your changes?',
   changed: 'This project was changed on the phone. Reload it to see the changes; your edits here are lost.',
@@ -178,7 +178,9 @@ function stepBody(s) {
     trackInCm: s.trackInCm, targetMm: textMm(s.cm)
   };
   const g = sentGrid(s);
-  if (g) body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [] };
+  if (g) {
+    body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [], guides: g.guides || [] };
+  }
   return body;
 }
 
@@ -266,11 +268,12 @@ function shownGrid(s) {
   if (!g) return { rows, cols, row: 0 };
   return {
     rows, cols, row: 0, customColors: g.customColors || [],
-    stitches: resizeCells(g.stitches, g.rows, g.cols, rows, cols), colors: resizeCells(g.colors, g.rows, g.cols, rows, cols)
+    stitches: resizeCells(g.stitches, g.rows, g.cols, rows, cols), colors: resizeCells(g.colors, g.rows, g.cols, rows, cols),
+    guides: resizeGuides(g.guides, g.rows, g.cols, rows, cols)
   };
 }
 
-const painted = g => !!g && paintedCount(g) > 0;
+const painted = g => !!g && contentCount(g) > 0;
 
 function leaveEditor() {
   ed = null;
@@ -755,7 +758,7 @@ function copySources(target) {
   ed.parts.forEach((p, i) => p.steps.forEach(s => {
     if (s === target || s.type !== 'Pattern' || !s.grid || !shownGrid(s)) return;
     const grid = resizeGrid(s.grid, int(s.patternRows), int(s.patternColumns));
-    if (!paintedCount(grid)) return;
+    if (!contentCount(grid)) return;
     const name = s.name.trim() || ' ';
     sources.push({ label: ed.showParts && ed.parts.length > 1 ? partLabel(p, i) + ' · ' + name : name, grid });
   }));
@@ -819,12 +822,12 @@ function markStep(i, j) {
   if (row) row.scrollIntoView({ block: 'center' });
 }
 
-// How many painted cells the entered sizes of the pattern steps would cut off; the phone asks before that too.
+// How many painted cells and guide lines the entered sizes of the pattern steps would cut off; the phone asks before that too.
 function gridCells(state) {
   let lost = 0;
   for (const part of state.parts) for (const s of part.steps) {
     const shown = s.type === 'Pattern' && s.grid && shownGrid(s);
-    if (shown) lost += Math.max(0, paintedCount(s.grid) - paintedCount(shown));
+    if (shown) lost += Math.max(0, contentCount(s.grid) - contentCount(shown));
   }
   return lost;
 }

@@ -4,7 +4,9 @@
 // A grid is { rows, cols, stitches, colors, colorNames }, with one base-36 digit per cell, row by row from the top, as the
 // phone stores it. Stitches go from knit (0) to special (12), then the ends of a cross left (13) and right (14). Colors
 // are none (0), the three fixed ones and then the added colors, named in colorNames. A grid from the phone also has
-// customColors, the shades of its added colors, which follow colorNames wherever they change.
+// customColors, the shades of its added colors, which follow colorNames wherever they change. Its guides are straight
+// lines over the cells, each [row, col, row, col] of the two cell corners it joins, counted from the top left (row 0 is the
+// top edge, row rows the bottom one), with the corner that comes first in reading order first.
 //
 // The functions in this first part use no page and never change the grid they are given; grid-test.html tests them.
 
@@ -76,11 +78,48 @@ function resizeCells(cells, oldRows, oldCols, rows, cols) {
   return out;
 }
 
+// The guide line between two corners, whichever way it was drawn.
+function guideBetween(r1, c1, r2, c2) {
+  return r1 < r2 || (r1 === r2 && c1 <= c2) ? [r1, c1, r2, c2] : [r2, c2, r1, c1];
+}
+
+const sameGuide = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+
+// Whether a line joins two different corners of a grid of rows × cols.
+const guideFits = ([r1, c1, r2, c2], rows, cols) =>
+  r1 >= 0 && r2 >= 0 && c1 >= 0 && c2 >= 0 && r1 <= rows && r2 <= rows && c1 <= cols && c2 <= cols && (r1 !== r2 || c1 !== c2);
+
+// The guide lines moved with the cells of a grid resized from the bottom right, without those that no longer fit.
+function resizeGuides(guides, oldRows, oldCols, rows, cols) {
+  const dr = rows - oldRows, dc = cols - oldCols;
+  return (guides || []).map(([r1, c1, r2, c2]) => [r1 + dr, c1 + dc, r2 + dr, c2 + dc]).filter(l => guideFits(l, rows, cols));
+}
+
+// The grid with the line from corner a to corner b ([row, col] each), unless it is no line or already there.
+function withGuide(grid, a, b) {
+  const line = guideBetween(a[0], a[1], b[0], b[1]), guides = grid.guides || [];
+  if (!guideFits(line, grid.rows, grid.cols) || guides.some(g => sameGuide(g, line))) return grid;
+  return { ...grid, guides: guides.concat([line]) };
+}
+
+// The guide line closest to the point [row, col], in cells from the top left corner, at most reach cells away, or null.
+function guideNear(guides, point, reach) {
+  let best = null, bestDistance = reach;
+  for (const line of guides || []) {
+    const [r1, c1, r2, c2] = line, dr = r2 - r1, dc = c2 - c1;
+    const t = Math.max(0, Math.min(1, ((point[0] - r1) * dr + (point[1] - c1) * dc) / (dr * dr + dc * dc)));
+    const distance = Math.hypot(point[0] - (r1 + t * dr), point[1] - (c1 + t * dc));
+    if (distance <= bestDistance) { best = line; bestDistance = distance; }
+  }
+  return best;
+}
+
 function resizeGrid(grid, rows, cols) {
   return {
     ...grid, rows, cols,
     stitches: resizeCells(grid.stitches, grid.rows, grid.cols, rows, cols),
-    colors: resizeCells(grid.colors, grid.rows, grid.cols, rows, cols)
+    colors: resizeCells(grid.colors, grid.rows, grid.cols, rows, cols),
+    guides: resizeGuides(grid.guides, grid.rows, grid.cols, rows, cols)
   };
 }
 
@@ -91,16 +130,22 @@ function paintedCount(grid) {
   return count;
 }
 
+// How many painted cells and guide lines the grid has: what replacing or cropping it could lose.
+const contentCount = grid => paintedCount(grid) + (grid.guides || []).length;
+
 // The grid a save sends for a step whose grid was changed in the page, fitted to rows x cols (when they are a size), or
 // null when it is the same as the loaded one, so the stored grid is kept. Without a loaded grid an empty one is the same.
 function gridToSend(grid, loaded, rows, cols) {
   const fit = g => rows >= 1 && cols >= 1 ? resizeGrid(g, rows, cols) : g;
   const g = fit(grid);
-  if (!loaded) return paintedCount(g) === 0 && !(g.colorNames || []).length ? null : g;
-  const was = fit(loaded);
-  return g.stitches === was.stitches && g.colors === was.colors &&
-    JSON.stringify(g.colorNames || []) === JSON.stringify(was.colorNames || []) ? null : g;
+  if (!loaded) return contentCount(g) === 0 && !(g.colorNames || []).length ? null : g;
+  return sameCells(g, fit(loaded)) ? null : g;
 }
+
+// Whether two grids have the same cells, added colors and guide lines.
+const sameCells = (a, b) => a.stitches === b.stitches && a.colors === b.colors &&
+  JSON.stringify(a.colorNames || []) === JSON.stringify(b.colorNames || []) &&
+  JSON.stringify(a.guides || []) === JSON.stringify(b.guides || []);
 
 // A list loaded at most once: load() resolves to the list, or to null when it could not be had (the PIN was asked
 // for), which is not kept, so the next call tries again, as after a failure. Until then the list is empty.
@@ -137,34 +182,35 @@ class GridHistory {
 // Everything below uses the page: el, svgEl, PALETTE, patternGrid and stitchIcon from index.html.
 
 const TG = document.documentElement.lang === 'de' ? {
-  edit: 'Bearbeiten', done: 'Fertig', layer: 'Ebene', stitches: 'Maschen', colors: 'Farben',
+  edit: 'Bearbeiten', done: 'Fertig', layer: 'Ebene', stitches: 'Maschen', colors: 'Farben', guides: 'Hilfslinien',
+  guideHint: 'Von Ecke zu Ecke ziehen, um eine Linie zu zeichnen. Auf eine Linie klicken, um sie zu entfernen.',
   undo: 'Rückgängig', redo: 'Wiederholen', noColor: 'Keine Farbe', color: n => 'Farbe ' + n,
   addColor: 'Farbe hinzufügen', colorName: 'Farbe', colorHint: 'Zum Beispiel „marine“ oder „hellgrün“',
   add: 'Hinzufügen', unknownColor: 'Diese Farbe ist nicht bekannt',
   copyFrom: 'Raster kopieren von…', importFile: 'Aus Datei importieren…', importFailed: 'Das ist keine gültige Rasterdatei',
-  replace: 'Raster ersetzen? Die ausgefüllten Felder werden überschrieben.',
+  replace: 'Raster ersetzen? Die ausgefüllten Felder und Hilfslinien werden überschrieben.',
   stitchNames: ['Rechts', 'Links', 'Nach links kreuzen', 'Nach rechts kreuzen', 'Umschlag',
     'Abheben, abheben, rechts zusammenstricken', 'Zwei rechts zusammenstricken', 'Keine Masche',
     'Zunahme nach links (M1L)', 'Zunahme nach rechts (M1R)', 'Rechts verschränkt', 'Links verschränkt', 'Spezial']
 } : {
-  edit: 'Edit', done: 'Done', layer: 'Layer', stitches: 'Stitches', colors: 'Colors',
+  edit: 'Edit', done: 'Done', layer: 'Layer', stitches: 'Stitches', colors: 'Colors', guides: 'Guide lines',
+  guideHint: 'Drag from corner to corner to draw a line. Click a line to remove it.',
   undo: 'Undo', redo: 'Redo', noColor: 'No color', color: n => 'Color ' + n,
   addColor: 'Add color', colorName: 'Color', colorHint: 'For example “navy” or “light green”',
   add: 'Add', unknownColor: "This color isn't known",
   copyFrom: 'Copy grid from…', importFile: 'Import from file…', importFailed: "That file isn't a valid grid",
-  replace: 'Replace grid? The painted cells will be overwritten.',
+  replace: 'Replace grid? The painted cells and guide lines will be overwritten.',
   stitchNames: ['Knit', 'Purl', 'Cross left', 'Cross right', 'Yarn over', 'SSK (slip, slip, knit)',
     'K2tog (knit two together)', 'No stitch', 'M1L (make one left)', 'M1R (make one right)',
     'K tbl (knit through back loop)', 'P tbl (purl through back loop)', 'Special']
 };
 
 const sameSize = (a, b) => a.rows === b.rows && a.cols === b.cols;
-const sameCells = (a, b) => a.stitches === b.stitches && a.colors === b.colors &&
-  JSON.stringify(a.colorNames || []) === JSON.stringify(b.colorNames || []);
 
-// An empty grid of rows × cols: knit cells without a color.
-const emptyGrid = (rows, cols) =>
-  ({ rows, cols, stitches: '0'.repeat(rows * cols), colors: '0'.repeat(rows * cols), colorNames: [], customColors: [] });
+// An empty grid of rows × cols: knit cells without a color, and no guide lines.
+const emptyGrid = (rows, cols) => ({
+  rows, cols, stitches: '0'.repeat(rows * cols), colors: '0'.repeat(rows * cols), colorNames: [], customColors: [], guides: []
+});
 
 /*
  * Paints grid inside box. options.ui is an object the caller keeps for the step, so the history, the layer and the tools
@@ -236,7 +282,7 @@ function mountGridEditor(box, grid, options) {
     changed();
   }
   // Copying and importing ask first before they overwrite painted cells, as on the phone.
-  const mayReplace = () => paintedCount(ui.history.current) === 0 || confirm(TG.replace);
+  const mayReplace = () => contentCount(ui.history.current) === 0 || confirm(TG.replace);
 
   // The cell under the pointer as [row, col]; outside the grid null, or with clamp the nearest cell.
   function cellAt(e, clamp) {
@@ -253,6 +299,22 @@ function mountGridEditor(box, grid, options) {
     return [row, col];
   }
 
+  // Where the pointer is in cells from the grid's top left corner, as [row, col] with fractions, and how many cells
+  // a screen pixel is; null without a grid.
+  function pointAt(e) {
+    const svg = paint.querySelector('svg');
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect(), k = rect.width / svg.viewBox.baseVal.width;
+    const C = Number(svg.dataset.cell), gutter = Number(svg.dataset.gutter);
+    return { row: (e.clientY - rect.top) / k / C, col: ((e.clientX - rect.left) / k - gutter) / C, perPixel: 1 / (k * C) };
+  }
+
+  // The corner nearest to the pointer as [row, col], on the grid's edge when the pointer is outside it.
+  function cornerAt(e) {
+    const p = pointAt(e), g = ui.history.current;
+    return [Math.max(0, Math.min(g.rows, Math.round(p.row))), Math.max(0, Math.min(g.cols, Math.round(p.col)))];
+  }
+
   // The cells on the way from a to b, b included, so a fast drag leaves no gaps.
   function cellsBetween(a, b) {
     const out = [], steps = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
@@ -264,8 +326,9 @@ function mountGridEditor(box, grid, options) {
 
   const crossTool = () => ui.layer === 'stitches' && (ui.tool.stitches === GRID_CONST.CROSS_LEFT || ui.tool.stitches === GRID_CONST.CROSS_RIGHT);
 
-  // What the stroke so far paints on the grid it started from.
+  // What the stroke so far paints on the grid it started from: on the guides layer, the line it draws.
   function strokeGrid() {
+    if (stroke.guide) return withGuide(stroke.start, stroke.first, stroke.last);
     const value = ui.tool[ui.layer];
     if (crossTool()) {
       const row = stroke.first[0], a = stroke.first[1], b = stroke.last[1];
@@ -276,18 +339,30 @@ function mountGridEditor(box, grid, options) {
 
   paint.addEventListener('pointerdown', e => {
     if (e.button !== 0 || stroke) return;
-    const cell = cellAt(e, false);
+    const guide = ui.layer === 'guides';
+    // A guide line can start on a corner of the grid's edge, a little outside its cells.
+    const p = pointAt(e), g = ui.history.current;
+    const near = p && p.row > -.5 && p.col > -.5 && p.row < g.rows + .5 && p.col < g.cols + .5;
+    const cell = guide ? (near ? cornerAt(e) : null) : cellAt(e, false);
     if (!cell) return;
     e.preventDefault();
     paint.focus({ preventScroll: true });
     paint.setPointerCapture(e.pointerId);
-    stroke = { id: e.pointerId, start: ui.history.current, first: cell, last: cell, cells: [cell] };
+    stroke = { id: e.pointerId, start: ui.history.current, first: cell, last: cell, cells: [cell], guide, down: p };
     schedule(strokeGrid());
   });
   paint.addEventListener('pointermove', e => {
     if (!stroke || e.pointerId !== stroke.id) return;
     // The button is up without a pointerup having come (the window lost it): the stroke ended where it was.
     if (e.pointerType === 'mouse' && e.buttons === 0) { finish(e, true); return; }
+    if (stroke.guide) {
+      const corner = cornerAt(e);
+      if (corner[0] === stroke.last[0] && corner[1] === stroke.last[1]) return;
+      stroke.last = corner;
+      stroke.moved = true;
+      schedule(strokeGrid());
+      return;
+    }
     const cell = cellAt(e, true);
     if (cell[0] === stroke.last[0] && cell[1] === stroke.last[1]) return;
     stroke.cells.push(...cellsBetween(stroke.last, cell));
@@ -296,7 +371,12 @@ function mountGridEditor(box, grid, options) {
   });
   const finish = (e, keep) => {
     if (!stroke || e.pointerId !== stroke.id) return;
-    const g = keep ? strokeGrid() : stroke.start;
+    let g = keep ? strokeGrid() : stroke.start;
+    // A click that drew no line removes the line under it: within 12 screen pixels, or a third of a cell when they are big.
+    if (keep && stroke.guide && !stroke.moved) {
+      const p = stroke.down, line = guideNear(g.guides, [p.row, p.col], Math.max(12 * p.perPixel, .35));
+      if (line) g = { ...g, guides: g.guides.filter(other => !sameGuide(other, line)) };
+    }
     stroke = null;
     // One stroke is one undo step; a stroke that changed nothing is none.
     if (keep && !sameCells(g, ui.history.current)) {
@@ -347,7 +427,7 @@ function mountGridEditor(box, grid, options) {
     const layer = el('div', 'glayer');
     layer.setAttribute('role', 'group');
     layer.setAttribute('aria-label', TG.layer);
-    for (const [name, label] of [['stitches', TG.stitches], ['colors', TG.colors]]) {
+    for (const [name, label] of [['stitches', TG.stitches], ['colors', TG.colors], ['guides', TG.guides]]) {
       const b = el('button', '', label);
       b.type = 'button';
       b.setAttribute('aria-pressed', ui.layer === name);
@@ -357,7 +437,9 @@ function mountGridEditor(box, grid, options) {
     }
     tools.append(layer, el('span', 'gsep'));
     const pick = value => { ui.tool[ui.layer] = value; renderTools(); };
-    if (ui.layer === 'stitches') {
+    if (ui.layer === 'guides') {
+      tools.append(el('span', 'ghint', TG.guideHint));
+    } else if (ui.layer === 'stitches') {
       TG.stitchNames.forEach((name, v) =>
         tools.append(toolButton([stitchIcon(v)], name, ui.tool.stitches === v, () => pick(v), 'tool-' + v)));
     } else {
@@ -470,7 +552,9 @@ function mountGridEditor(box, grid, options) {
       } catch (e) { read = null; }
       if (!read) { say(TG.importFailed); return; }
       if (!mayReplace()) return;
-      replaceWith({ rows: read.rows, cols: read.cols, stitches: read.stitches, colors: read.colors, colorNames: [], customColors: [] });
+      replaceWith({
+        rows: read.rows, cols: read.cols, stitches: read.stitches, colors: read.colors, colorNames: [], customColors: [], guides: []
+      });
     };
     actions.append(form, copy, pickFile, file);
   }

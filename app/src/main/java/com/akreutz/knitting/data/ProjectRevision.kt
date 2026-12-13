@@ -33,6 +33,7 @@ fun projectRevision(project: Project, parts: List<Part>, steps: List<Step>): Str
             field(step.needleSize); field(step.shapingCount); field(step.pattern); field(step.shapingInterval)
             field(step.patternRows); field(step.patternColumns); field(step.patternRepeats)
             field(step.patternStitches); field(step.patternColors); field(step.patternCustomColors)
+            field(step.patternGuides)
             field(step.rowPattern); field(step.description); field(step.trackInCm); field(step.targetMm)
             field(step.position)
         }
