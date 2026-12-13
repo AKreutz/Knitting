@@ -49,6 +49,12 @@
     <string name="delete_project_message">Delete \"%1$s\"? This can\'t be undone.</string>
     <string name="expand_step">Show step details</string>
     <string name="collapse_step">Hide step details</string>
+    <string name="expand_section">Show projects</string>
+    <string name="collapse_section">Hide projects</string>
+    <string name="sort_projects">Sort projects</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_name">Name (A–Z)</string>
     <string name="delete">Delete</string>
     <string name="edit_project_title">Edit project</string>
     <string name="edit_project_changed_elsewhere">This project was changed in the browser. Close the form and open it again to see the changes.</string>

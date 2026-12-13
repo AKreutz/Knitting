@@ -1,6 +1,8 @@
 package com.akreutz.knitting.ui.projects
 
 import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.akreutz.knitting.data.DataContainer
@@ -13,8 +15,10 @@ import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.TrackedPart
 import com.akreutz.knitting.data.TrackedStep
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -22,6 +26,19 @@ import kotlinx.coroutines.launch
 class ProjectsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = DataContainer.get(application).projects
     private val counters = DataContainer.get(application).counters
+    private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private val sortState = MutableStateFlow(
+        ProjectSort.entries.firstOrNull { it.name == prefs.getString(KEY_SORT, null) } ?: ProjectSort.Newest,
+    )
+
+    /** The order of the projects list, kept across launches. */
+    val sort: StateFlow<ProjectSort> = sortState.asStateFlow()
+
+    fun setSort(sort: ProjectSort) {
+        sortState.value = sort
+        prefs.edit { putString(KEY_SORT, sort.name) }
+    }
 
     val projects: StateFlow<List<Project>> = repository.projects
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -99,5 +116,10 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
 
     fun addProject(name: String, description: String, parts: List<NewPart>) {
         viewModelScope.launch { repository.addWithParts(name, description, parts) }
+    }
+
+    private companion object {
+        const val PREFS = "projects"
+        const val KEY_SORT = "sort"
     }
 }

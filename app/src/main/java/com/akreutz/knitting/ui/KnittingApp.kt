@@ -22,6 +22,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +34,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akreutz.knitting.ui.navigation.KnittingDestination
 import com.akreutz.knitting.ui.projects.InProgressProjectsScreen
+import com.akreutz.knitting.ui.projects.ProjectSortButton
 import com.akreutz.knitting.ui.projects.ProjectsScreen
 import com.akreutz.knitting.ui.projects.ProjectsViewModel
 import com.akreutz.knitting.ui.theme.KnittingTheme
@@ -68,6 +70,10 @@ fun KnittingApp() {
             TopAppBar(
                 title = { Text(stringResource(current.label), style = MaterialTheme.typography.headlineSmall) },
                 actions = {
+                    if (current == KnittingDestination.Projects) {
+                        val sort by projectsViewModel.sort.collectAsState()
+                        ProjectSortButton(sort, projectsViewModel::setSort)
+                    }
                     RemoteControlButton()
                     LanguageButton()
                 },

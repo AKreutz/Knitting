@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
@@ -93,6 +95,8 @@ fun ProjectsScreen(
     val projects by viewModel.projects.collectAsState()
     val stepsByProject by viewModel.stepsByProject.collectAsState()
     val partsByProject by viewModel.partsByProject.collectAsState()
+    val sort by viewModel.sort.collectAsState()
+    val sortedProjects = remember(projects, sort) { projects.sortedWith(sort.comparator()) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var projectToStartId by rememberSaveable { mutableStateOf<Long?>(null) }
     val projectToStart = projects.firstOrNull { it.id == projectToStartId }
@@ -114,7 +118,7 @@ fun ProjectsScreen(
     }
 
     ProjectsContent(
-        projects = projects,
+        projects = sortedProjects,
         stepsByProject = stepsByProject,
         partsByProject = partsByProject,
         onAddClick = { showAddDialog = true },
@@ -219,6 +223,9 @@ private fun ProjectsContent(
     val listState = rememberLazyListState()
     // The FAB shrinks to an icon once the list scrolls away from the top.
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    val grouped = projects.groupBy { it.status }
+    // The names of the folded sections; finished projects start folded away so the list stays short.
+    var collapsedSections by rememberSaveable { mutableStateOf(listOf(ProjectStatus.Finished.name)) }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (projects.isEmpty()) {
@@ -239,18 +246,40 @@ private fun ProjectsContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                items(projects, key = { it.id }) { project ->
-                    ProjectCard(
-                        project = project,
-                        steps = stepsByProject[project.id].orEmpty(),
-                        parts = partsByProject[project.id].orEmpty(),
-                        modifier = Modifier.animateItem(),
-                        onStartClick = { onProjectStartClick(project) },
-                        onEditClick = { onProjectEditClick(project) },
-                        onDuplicateClick = { onProjectDuplicateClick(project) },
-                        // Combining needs another project to combine with.
-                        onCombineClick = if (projects.size > 1) ({ onProjectCombineClick(project) }) else null,
-                    )
+                PROJECT_SECTIONS.forEach { status ->
+                    val sectionProjects = grouped[status].orEmpty()
+                    if (sectionProjects.isEmpty()) return@forEach
+                    val sectionExpanded = status.name !in collapsedSections
+                    item(key = "section-${status.name}") {
+                        SectionHeader(
+                            status = status,
+                            count = sectionProjects.size,
+                            expanded = sectionExpanded,
+                            onClick = {
+                                collapsedSections = if (sectionExpanded) {
+                                    collapsedSections + status.name
+                                } else {
+                                    collapsedSections - status.name
+                                }
+                            },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                    if (sectionExpanded) {
+                        items(sectionProjects, key = { it.id }) { project ->
+                            ProjectCard(
+                                project = project,
+                                steps = stepsByProject[project.id].orEmpty(),
+                                parts = partsByProject[project.id].orEmpty(),
+                                modifier = Modifier.animateItem(),
+                                onStartClick = { onProjectStartClick(project) },
+                                onEditClick = { onProjectEditClick(project) },
+                                onDuplicateClick = { onProjectDuplicateClick(project) },
+                                // Combining needs another project to combine with.
+                                onCombineClick = if (projects.size > 1) ({ onProjectCombineClick(project) }) else null,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -289,7 +318,9 @@ internal fun ProjectCard(
     onDuplicateClick: (() -> Unit)? = null,
     onCombineClick: (() -> Unit)? = null,
 ) {
-    Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+    // Folded, the card shows only its name, status and dates; tapping it shows the rest.
+    var expanded by rememberSaveable(project.id) { mutableStateOf(false) }
+    Card(onClick = { expanded = !expanded }, modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         // The strip's color mirrors the status chip so a card's progress reads at a glance. It is
         // drawn behind the content rather than measured, so it follows the card while it animates.
         val accentColor = project.status.accentColor()
@@ -299,12 +330,14 @@ internal fun ProjectCard(
                 .drawBehind {
                     drawRect(accentColor, size = Size(Spacing.accentStrip.toPx(), size.height))
                 }
-                .padding(start = Spacing.accentStrip + Spacing.lg, top = Spacing.lg, end = Spacing.lg, bottom = Spacing.lg),
+                .padding(start = Spacing.accentStrip + Spacing.lg, top = Spacing.sm, end = Spacing.lg, bottom = Spacing.md),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = project.name,
                     style = MaterialTheme.typography.titleMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 val canEdit = onEditClick != null
@@ -354,82 +387,122 @@ internal fun ProjectCard(
                 }
                 StatusChip(status = project.status)
             }
-            project.description?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = Spacing.xs),
-                )
-            }
             MetaLine(project)
-            if (steps.isNotEmpty()) {
-                var expanded by rememberSaveable(project.id) { mutableStateOf(false) }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(top = Spacing.md),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { expanded = !expanded }
-                        .padding(vertical = Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StepTypeStrip(steps, modifier = Modifier.weight(1f))
-                    Text(
-                        text = pluralStringResource(R.plurals.steps_count, steps.size, steps.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = Spacing.sm),
-                    )
-                    ExpandChevron(expanded)
-                }
-                AnimatedVisibility(visible = expanded) {
-                    // Hung off a trunk line that starts at the summary line's left edge, like a file tree.
-                    Column {
-                        val stepsByPart = steps.groupBy { it.partId }
-                        // A project in one piece lists its steps without a heading.
-                        val showParts = parts.size > 1 || parts.any { it.name.isNotBlank() || it.count > 1 }
-                        parts.forEach { part ->
-                            val partSteps = stepsByPart[part.id].orEmpty()
-                            if (showParts) {
-                                val partName = part.name.ifBlank { stringResource(R.string.part_unnamed) }
-                                Text(
-                                    text = if (part.count > 1) stringResource(R.string.part_heading, partName, part.count) else partName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = Spacing.sm),
-                                )
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    project.description?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = Spacing.xs),
+                        )
+                    }
+                    if (steps.isNotEmpty()) {
+                        var stepsExpanded by rememberSaveable(project.id) { mutableStateOf(false) }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(top = Spacing.md),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { stepsExpanded = !stepsExpanded }
+                                .padding(vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StepTypeStrip(steps, modifier = Modifier.weight(1f))
+                            Text(
+                                text = pluralStringResource(R.plurals.steps_count, steps.size, steps.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = Spacing.sm),
+                            )
+                            ExpandChevron(stepsExpanded)
+                        }
+                        AnimatedVisibility(visible = stepsExpanded) {
+                            // Hung off a trunk line that starts at the summary line's left edge, like a file tree.
+                            Column {
+                                val stepsByPart = steps.groupBy { it.partId }
+                                // A project in one piece lists its steps without a heading.
+                                val showParts = parts.size > 1 || parts.any { it.name.isNotBlank() || it.count > 1 }
+                                parts.forEach { part ->
+                                    val partSteps = stepsByPart[part.id].orEmpty()
+                                    if (showParts) {
+                                        val partName = part.name.ifBlank { stringResource(R.string.part_unnamed) }
+                                        Text(
+                                            text = if (part.count > 1) stringResource(R.string.part_heading, partName, part.count) else partName,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = Spacing.sm),
+                                        )
+                                    }
+                                    partSteps.forEachIndexed { index, step ->
+                                        StepRow(
+                                            step = step,
+                                            // Counting happens on the in-progress screen, not here.
+                                            counter = null,
+                                            onCountStep = null,
+                                            branch = stepBranchAt(index, partSteps.size),
+                                        )
+                                    }
+                                }
                             }
-                            partSteps.forEachIndexed { index, step ->
-                                StepRow(
-                                    step = step,
-                                    // Counting happens on the in-progress screen, not here.
-                                    counter = null,
-                                    onCountStep = null,
-                                    branch = stepBranchAt(index, partSteps.size),
-                                )
-                            }
+                        }
+                    }
+                    if (onStartClick != null && project.status == ProjectStatus.Created) {
+                        Button(
+                            onClick = onStartClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary,
+                            ),
+                            modifier = Modifier.fillMaxWidth().padding(top = Spacing.md),
+                        ) {
+                            Text(stringResource(R.string.start_project_action))
                         }
                     }
                 }
             }
-            if (onStartClick != null && project.status == ProjectStatus.Created) {
-                Button(
-                    onClick = onStartClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.md),
-                ) {
-                    Text(stringResource(R.string.start_project_action))
-                }
-            }
         }
+    }
+}
+
+/** The statuses the list is grouped by, in the order their sections appear. */
+private val PROJECT_SECTIONS = listOf(ProjectStatus.InProgress, ProjectStatus.Created, ProjectStatus.Finished)
+
+/** The heading of a status section: tapping it folds or unfolds the section's projects. */
+@Composable
+private fun SectionHeader(
+    status: ProjectStatus,
+    count: Int,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(start = Spacing.xs, top = Spacing.sm, bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(Spacing.md).background(status.accentColor(), CircleShape))
+        Text(
+            text = stringResource(status.labelRes()),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f).padding(start = Spacing.sm),
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = Spacing.sm),
+        )
+        ExpandChevron(expanded, expandLabel = R.string.expand_section, collapseLabel = R.string.collapse_section)
     }
 }
 
@@ -548,7 +621,8 @@ private fun ProjectsContentPreview() {
         ProjectsContent(
             projects = listOf(
                 Project(1L, "Winter scarf", "Merino wool, garter stitch"),
-                Project(2L, "Baby hat", null),
+                Project(2L, "Baby hat", null, status = ProjectStatus.InProgress, startedAt = 0L),
+                Project(3L, "Mittens", null, status = ProjectStatus.Finished, startedAt = 0L, completedAt = 0L),
             ),
             stepsByProject = mapOf(1L to listOf(Step(1L, 1L, 1L, "Edge", StepType.CastOn, stitchCount = 60, method = "Long-tail", needleSize = "4.0 mm"))),
             partsByProject = mapOf(1L to listOf(Part(1L, 1L))),

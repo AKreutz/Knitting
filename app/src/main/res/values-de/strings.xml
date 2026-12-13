@@ -49,6 +49,12 @@
     <string name="delete_project_message">„%1$s“ löschen? Das kann nicht rückgängig gemacht werden.</string>
     <string name="expand_step">Schrittdetails anzeigen</string>
     <string name="collapse_step">Schrittdetails ausblenden</string>
+    <string name="expand_section">Projekte anzeigen</string>
+    <string name="collapse_section">Projekte ausblenden</string>
+    <string name="sort_projects">Projekte sortieren</string>
+    <string name="sort_newest">Neueste zuerst</string>
+    <string name="sort_oldest">Älteste zuerst</string>
+    <string name="sort_name">Name (A–Z)</string>
     <string name="delete">Löschen</string>
     <string name="edit_project_title">Projekt bearbeiten</string>
     <string name="edit_project_changed_elsewhere">Dieses Projekt wurde im Browser geändert. Schließe das Formular und öffne es erneut, um die Änderungen zu sehen.</string>
