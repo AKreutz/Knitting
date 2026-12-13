@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
@@ -146,7 +147,7 @@ internal fun InProgressProjectCard(
                     gapSize = 0.dp,
                 )
                 Text(
-                    text = stringResource(R.string.steps_done_summary, doneCount, countable.size),
+                    text = pluralStringResource(R.plurals.steps_done_summary, countable.size, doneCount, countable.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = Spacing.xs),
@@ -410,7 +411,7 @@ private fun PatternRowCounter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AnimatedContent(
-            targetState = stringResource(R.string.pattern_row_progress, step.patternRow, rows),
+            targetState = pluralStringResource(R.plurals.pattern_row_progress, rows, step.patternRow, rows),
             transitionSpec = { countTransition() },
             label = "pattern row progress",
             modifier = Modifier.weight(1f),

@@ -265,7 +265,7 @@ private fun Step.targetDetails(): List<StepDetail> {
     val amount = (target ?: targetRows)?.takeIf { unitRes() != null }
         ?.let { StepDetail(if (trackInCm) R.string.detail_target_length else R.string.detail_target_count, amountText(it)) }
     val interval = shapingInterval?.takeIf { usesShapingRounds() }
-        ?.let { StepDetail(R.string.detail_shaping_interval, stringResource(R.string.shaping_interval_value, it)) }
+        ?.let { StepDetail(R.string.detail_shaping_interval, pluralStringResource(R.plurals.shaping_interval_value, it, it)) }
     return listOfNotNull(kind, amount, interval)
 }
 

@@ -70,7 +70,10 @@
     <string name="all_steps_done">Alle Schritte erledigt</string>
     <string name="previous_steps">Vorherige Schritte (%1$d)</string>
     <string name="next_steps">Nächste Schritte (%1$d)</string>
-    <string name="steps_done_summary">%1$d von %2$d Schritten erledigt</string>
+    <plurals name="steps_done_summary">
+        <item quantity="one">%1$d von %2$d Schritt erledigt</item>
+        <item quantity="other">%1$d von %2$d Schritten erledigt</item>
+    </plurals>
     <plurals name="steps_count">
         <item quantity="one">%1$d Schritt</item>
         <item quantity="other">%1$d Schritte</item>
@@ -200,10 +203,16 @@
         <item quantity="one">%1$d Zunahme</item>
         <item quantity="other">%1$d Zunahmen</item>
     </plurals>
-    <string name="pattern_row_progress">%1$d / %2$d Reihen</string>
+    <plurals name="pattern_row_progress">
+        <item quantity="one">%1$d / %2$d Reihe</item>
+        <item quantity="other">%1$d / %2$d Reihen</item>
+    </plurals>
     <string name="step_shaping_interval_optional">Jede n-te Runde (optional)</string>
     <string name="detail_shaping_interval">Abstand</string>
-    <string name="shaping_interval_value">Alle %1$d Runden</string>
+    <plurals name="shaping_interval_value">
+        <item quantity="one">Jede Runde</item>
+        <item quantity="other">Alle %1$d Runden</item>
+    </plurals>
     <string name="shaping_round_progress">Runde %1$d von %2$d</string>
     <string name="shaping_increase_now">Jetzt zunehmen</string>
     <string name="shaping_decrease_now">Jetzt abnehmen</string>
