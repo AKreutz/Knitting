@@ -6,6 +6,9 @@
     <string name="language_german">Deutsch</string>
     <string name="remote">Remote control</string>
     <string name="remote_control">Control counters from a Garmin watch or a browser</string>
+    <string name="ring_counter">Count with a ring on a black screen</string>
+    <string name="ring_nothing_to_count">Nothing to count</string>
+    <string name="ring_not_done">Not done yet</string>
     <string name="watch_channel">Garmin watch</string>
     <string name="watch_notification_title">Garmin watch control</string>
     <string name="watch_status_off">Off</string>

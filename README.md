@@ -10,6 +10,7 @@ An Android app for planning knitting projects and keeping your place while you k
 
 - [Using the app](#using-the-app)
 - [Garmin watch](#garmin-watch)
+- [Bluetooth ring](#bluetooth-ring)
 - [Browser access](#browser-access)
 - [Development](#development)
 
@@ -167,6 +168,25 @@ monkeyc -d fr745 -f monkey.jungle -o bin/KnittingCounter.prg -y <path to develop
 
 Then connect the watch over USB, copy `KnittingCounter.prg` into `GARMIN/Apps` on the watch and disconnect it. The watch loads the app when it is unplugged.
 
+## Bluetooth ring
+
+A Bluetooth scroll ring, the kind sold for scrolling short videos, counts with the thumb of the hand that wears it, so you don't have to reach over to a watch. The app was set up with the ZL-03 ring; others that fake swipes the same way should work too.
+
+1. Pair the ring with the phone in Android's Bluetooth settings.
+2. On the **In progress** tab, tap the moon icon in the top bar. The screen turns black and stays on: the ring only reaches an app that is on screen, and a black screen costs next to no battery on an OLED display.
+3. Count with the ring:
+
+| Ring button | Action |
+| --- | --- |
+| **Up** | Count up |
+| **Down** | Count back |
+| **Middle** | Show the count |
+| **Left**, **Right** | Nothing |
+
+After every press the step and its count show dimly for two seconds. The phone buzzes briefly on each count and longer when a step is finished. The ring counts the same step as the watch, with the same tap sizes, and counting back from the very start of a step continues on the previous one.
+
+Your own fingers on the black screen do nothing, except a double-tap, which shows the count. Back leaves it.
+
 ## Browser access
 
 The counters of the project you are knitting can also be read and changed from a browser on another device, for example a laptop next to you.
@@ -198,6 +218,7 @@ app/src/main/java/com/akreutz/knitting/
 ├── data/                  Room database, entities (Project, Part, Step, StepProgress), DAO, enums,
 │                          CounterRepository (the counting rules shared by the screens and the watch)
 ├── watch/                 Garmin remote: message protocol, controller, Connect IQ link, foreground service
+├── ring/                  Bluetooth ring: the black counting screen and how its fake swipes map to buttons
 └── ui/
     ├── KnittingApp.kt     Scaffold with the top bar and the two tabs
     ├── RemoteControlButton.kt  Top bar menu that switches the watch and browser remotes on and off

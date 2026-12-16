@@ -15,6 +15,7 @@ import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepProgress
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.Tap
 import com.akreutz.knitting.data.contents
 import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.paintedGrid
@@ -152,6 +153,23 @@ class RepositoryTest {
         counters.stepStep(id, 1)
         counters.stepCurrent(1)
         assertEquals(0, counter(id).first)
+    }
+
+    @Test
+    fun aTapTellsWhetherItCountedOrFinishedTheStep() = runBlocking {
+        val id = insert(rows(project(), target = 2))
+        assertEquals(Tap.Counted, counters.tapCurrent(1))
+        assertEquals(Tap.FinishedStep, counters.tapCurrent(1))
+        // A finished last step cannot count further.
+        assertEquals(Tap.Nothing, counters.tapCurrent(1))
+        assertEquals(Tap.Counted, counters.tapCurrent(-1))
+        assertEquals(1, counter(id).first)
+    }
+
+    @Test
+    fun aTapWithNothingInProgressDoesNothing() = runBlocking {
+        insert(rows(project(ProjectStatus.Created)))
+        assertEquals(Tap.Nothing, counters.tapCurrent(1))
     }
 
     @Test

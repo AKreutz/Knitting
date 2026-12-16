@@ -6,6 +6,9 @@
     <string name="language_german">Deutsch</string>
     <string name="remote">Fernsteuerung</string>
     <string name="remote_control">Zähler mit einer Garmin-Uhr oder einem Browser steuern</string>
+    <string name="ring_counter">Mit einem Ring auf schwarzem Bildschirm zählen</string>
+    <string name="ring_nothing_to_count">Nichts zu zählen</string>
+    <string name="ring_not_done">Noch nicht erledigt</string>
     <string name="watch_channel">Garmin-Uhr</string>
     <string name="watch_notification_title">Garmin-Uhr-Steuerung</string>
     <string name="watch_status_off">Aus</string>

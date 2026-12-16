@@ -197,7 +197,7 @@ internal fun Step.unitRes(): Int? = when (type) {
 
 /** [count] with its unit, e.g. "12 rows" or "2.5 cm"; [count] is in millimeters for centimeter steps. */
 @Composable
-private fun Step.amountText(count: Int): String {
+internal fun Step.amountText(count: Int): String {
     val unit = unitRes() ?: return count.toString()
     return if (trackInCm) {
         stringResource(R.string.cm_value, formatCm(count))
@@ -207,7 +207,7 @@ private fun Step.amountText(count: Int): String {
 }
 
 /** Millimeters as centimeters in the user's locale, with a decimal only when there is one. */
-private fun formatCm(mm: Int): String =
+internal fun formatCm(mm: Int): String =
     NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(mm / MM_PER_CM.toDouble())
 
 /** One entered detail of a step; a null [labelRes] marks free text that has no label, like a description. */

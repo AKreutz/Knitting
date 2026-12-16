@@ -1,5 +1,6 @@
 package com.akreutz.knitting.ui
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,8 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -29,9 +33,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.akreutz.knitting.R
+import com.akreutz.knitting.ring.RingCounterActivity
 import com.akreutz.knitting.ui.navigation.KnittingDestination
 import com.akreutz.knitting.ui.projects.InProgressProjectsScreen
 import com.akreutz.knitting.ui.projects.ProjectSortButton
@@ -74,6 +81,7 @@ fun KnittingApp() {
                         val sort by projectsViewModel.sort.collectAsState()
                         ProjectSortButton(sort, projectsViewModel::setSort)
                     }
+                    if (current == KnittingDestination.InProgress) RingCounterButton()
                     RemoteControlButton()
                     LanguageButton()
                 },
@@ -123,5 +131,14 @@ fun KnittingApp() {
 fun KnittingAppPreview() {
     KnittingTheme {
         KnittingApp()
+    }
+}
+
+/** Opens the black screen for counting with a Bluetooth ring. */
+@Composable
+private fun RingCounterButton() {
+    val context = LocalContext.current
+    IconButton(onClick = { context.startActivity(Intent(context, RingCounterActivity::class.java)) }) {
+        Icon(Icons.Filled.DarkMode, contentDescription = stringResource(R.string.ring_counter))
     }
 }

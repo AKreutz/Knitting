@@ -77,6 +77,16 @@ fun TrackedStep.counterAfterCountStep(delta: Int): CounterValue? =
         ?.let { if (it.progress == progress) CounterValue(progress, patternRow) else it }
 
 
+/** What one tap on the current step did. */
+enum class Tap {
+    /** Nothing changed, e.g. counting up a finished step or nothing in progress. */
+    Nothing,
+    Counted,
+
+    /** The count reached the step's target. */
+    FinishedStep,
+}
+
 /** The step a remote control works on, together with its project and which part copy it belongs to. */
 data class CurrentCounter(val project: Project, val step: TrackedStep, val partLabel: String? = null)
 
@@ -151,9 +161,20 @@ class CounterRepository(private val db: KnittingDatabase) {
     val current: Flow<CurrentCounter?> = tracking.map(::currentCounter).distinctUntilChanged()
 
     /** Moves the current step one tap in direction [delta]. */
-    suspend fun stepCurrent(delta: Int) = db.withTransaction {
-        val step = tapTarget(load(), delta) ?: return@withTransaction
-        save(step, step.counterAfterStepping(delta))
+    suspend fun stepCurrent(delta: Int) {
+        tapCurrent(delta)
+    }
+
+    /** Moves the current step one tap in direction [delta] and tells what the tap did, e.g. to confirm it with a buzz. */
+    suspend fun tapCurrent(delta: Int): Tap = db.withTransaction {
+        val step = tapTarget(load(), delta) ?: return@withTransaction Tap.Nothing
+        val counter = step.counterAfterStepping(delta)
+        if (counter == null || (counter.progress == step.progress && counter.patternRow == step.patternRow)) {
+            return@withTransaction Tap.Nothing
+        }
+        save(step, counter)
+        val finished = !step.isDone() && step.copy(progress = counter.progress, patternRow = counter.patternRow).isDone()
+        if (finished) Tap.FinishedStep else Tap.Counted
     }
 
     /** The active project as a remote control shows it, read fresh from the database. */
