@@ -95,6 +95,9 @@
   .panel .tofocus:hover { background: rgba(255,255,255,.3); }
 
   /* Focus mode: the current step alone, filling the window; its grid takes the room the rest leaves. */
+  /* On black, so the grid and the counts stand out; the muted text gets lighter to stay readable. */
+  body.focus { background: #000; color: var(--cream); }
+  body.focus .fproject, body.focus .fview .details, body.focus .note, body.focus .fview .empty { color: #B8AB9C; }
   body.focus header { display: none; }
   body.focus main { max-width: none; height: 100vh; display: flex; flex-direction: column; }
   body.focus #content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
