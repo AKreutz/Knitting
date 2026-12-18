@@ -19,8 +19,9 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--cream); color: var(--espresso); font: 16px/1.5 Roboto, system-ui, sans-serif; }
   header { position: sticky; top: 0; z-index: 1; background: var(--oatmeal-dark); padding: 20px 16px; }
-  header h1 { max-width: 560px; margin: 0 auto; font: 400 1.5rem/1.3 var(--serif); }
-  header nav { max-width: 560px; margin: 8px auto 0; display: flex; gap: 8px; }
+  /* The column is narrow, and wider on the counter page when a pattern grid needs the room (pageWidth). */
+  header h1 { max-width: var(--page, 560px); margin: 0 auto; font: 400 1.5rem/1.3 var(--serif); }
+  header nav { max-width: var(--page, 560px); margin: 8px auto 0; display: flex; gap: 8px; }
   header nav a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 16px; border-radius: 24px;
                  color: var(--taupe); font: 500 1rem var(--serif); text-decoration: none; }
   header nav a[aria-current="page"] { background: var(--terracotta); color: #fff; }
@@ -30,7 +31,7 @@
   .prow .pname { display: block; font: 400 1.25rem/1.3 var(--serif); overflow-wrap: anywhere; }
   .prow .pmeta { display: block; color: var(--taupe); font-size: .875rem; }
   .newbtn { background: var(--terracotta); color: #fff; padding: 0 24px; }
-  main { max-width: 560px; margin: 0 auto; padding: 16px; }
+  main { max-width: var(--page, 560px); margin: 0 auto; padding: 16px; }
 
   .card { position: relative; background: var(--oatmeal); border-radius: 12px; padding: 16px 16px 16px 22px; overflow: hidden; }
   .card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--sage); }
@@ -416,15 +417,19 @@ function stitchIcon(v) {
 }
 // Guide lines are one bold color with a light edge, as in the app.
 const GUIDE_COLOR = '#D7263D', GUIDE_EDGE = '#FBF5EC';
+// A grid's cells are at most CELL wide, with the row numbers in a gutter on their left.
+const CELL = 40;
+const gridGutter = rows => 8 * String(rows).length + 12;
+const gridWidth = (rows, cols) => gridGutter(rows) + cols * CELL;
 function patternGrid(step) {
-  const rows = step.rows, cols = step.cols, C = 40, gutter = 8 * String(rows).length + 12, labelH = 18;
+  const rows = step.rows, cols = step.cols, C = CELL, gutter = gridGutter(rows), labelH = 18;
   // Each guide line is [row, col, row, col] of the corners it joins, counted from the top left.
   let guides = step.guides || [];
   // The fixed colors, followed by the ones added in the app.
   let palette = PALETTE.concat(step.customColors || []);
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
-  const width = gutter + cols * C, height = rows * C + labelH;
+  const width = gridWidth(rows, cols), height = rows * C + labelH;
   const scale = Math.min(1, (($('content').clientWidth || 560) - 56) / width);
   const cellPx = C * scale;
   const labelStep = cellPx >= 22 ? 1 : cellPx >= 11 ? 5 : 10;
@@ -680,11 +685,25 @@ function group(key, title, steps) {
   return d;
 }
 
+// Widens the column, header included, to px; null brings back the narrow one.
+function pageWidth(px) {
+  if (px) document.body.style.setProperty('--page', px + 'px'); else document.body.style.removeProperty('--page');
+}
+
+// The column the counter page needs so its widest grid gets full-size cells: the grid with the space around it (the
+// page's, the card's, the current step's panel's and the grid's own padding), within the editor's width.
+function counterWidth(steps) {
+  const widest = Math.max(0, ...steps.filter(s => isPattern(s) && s.rows && s.cols).map(s => gridWidth(s.rows, s.cols)));
+  return widest + 110 > 560 ? Math.min(1200, widest + 110) : null;
+}
+
 function render(state) {
   const content = $('content');
   content.replaceChildren();
   show('');
   const steps = state.steps || [];
+  // Before the grids are drawn, as they size their numbers to the column.
+  pageWidth(counterWidth(steps));
   if (!state.project) {
     content.append(el('p', 'empty', T.none));
     return;
