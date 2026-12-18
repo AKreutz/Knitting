@@ -258,8 +258,16 @@ function mountGridEditor(box, grid, options) {
     view = patternGrid(Object.assign({}, g, { row: 0, customColors: g.customColors || [] }));
     paint.replaceChildren(view);
     const svg = view.querySelector('svg');
+    // Room for the mirror lines' handles, off the cells and the numbers: a strip below the column numbers and one right
+    // of the cells (drawMirrorLines).
+    const right = svg.viewBox.baseVal.width, bottom = svg.viewBox.baseVal.height;
+    const width = right + MIRROR_STRIP, height = bottom + MIRROR_STRIP;
+    svg.dataset.stripX = right;
+    svg.dataset.stripY = bottom;
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    svg.style.maxWidth = width + 'px';
     // Cells no smaller than 16 px; a wider grid scrolls.
-    svg.style.minWidth = Math.round(Number(svg.viewBox.baseVal.width) * 16 / Number(svg.dataset.cell)) + 'px';
+    svg.style.minWidth = Math.round(width * 16 / Number(svg.dataset.cell)) + 'px';
     showOverlay();
   };
   // What the Colors layer draws over the cells.

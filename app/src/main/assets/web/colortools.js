@@ -325,7 +325,7 @@ const TC = document.documentElement.lang === 'de' ? {
   hint: 'Rechtsklick löscht, Alt+Klick übernimmt eine Farbe, Umschalt+Klick zeichnet beim Malen eine Linie.',
   mirror: 'Spiegeln', mirrorV: 'Spiegeln ⟷', mirrorH: 'Spiegeln ↕',
   mirrorVHint: 'Links und rechts spiegeln. Die Linie an ihrem Griff unter dem Raster verschieben.',
-  mirrorHHint: 'Oben und unten spiegeln. Die Linie an ihrem Griff links vom Raster verschieben.',
+  mirrorHHint: 'Oben und unten spiegeln. Die Linie an ihrem Griff rechts vom Raster verschieben.',
   handle: 'Ziehen, um die Spiegelachse zu verschieben'
 } : {
   mode: 'Tool', modes: { paint: 'Paint', rectangle: 'Rectangle', fill: 'Fill', select: 'Select' },
@@ -337,16 +337,20 @@ const TC = document.documentElement.lang === 'de' ? {
   hint: 'Right-click erases, Alt+click picks a color, Shift+click draws a line when painting.',
   mirror: 'Mirror', mirrorV: 'Mirror ⟷', mirrorH: 'Mirror ↕',
   mirrorVHint: 'Mirror left and right. Drag the line by its handle below the grid.',
-  mirrorHHint: 'Mirror top and bottom. Drag the line by its handle left of the grid.',
+  mirrorHHint: 'Mirror top and bottom. Drag the line by its handle right of the grid.',
   handle: 'Drag to move the mirror line'
 };
 
 // Blue and dashed, to tell them from the red guide lines.
 const MIRROR_COLOR = '#2B6CB0';
 
+// How wide the strips are that the editor adds below a grid's column numbers and right of its cells for the handles.
+const MIRROR_STRIP = 20;
+
 // Draws the mirror lines over the cells of svg, a grid of rows × cols from patternGrid, in place of the ones it had. A line
-// lets the pointer through to the cells under it; it is dragged by its handle, an element with data-mirror 'v' or 'h',
-// below the grid for the vertical line and left of it for the horizontal one, where no cells are.
+// lets the pointer through to the cells under it; it is dragged by its handle, an element with data-mirror 'v' or 'h', in
+// the strip the editor added below the column numbers for the vertical line and right of the cells for the horizontal one
+// (svg.dataset.stripY and stripX, where they start), so no handle covers a cell or a number.
 function drawMirrorLines(svg, rows, cols, mirror) {
   const old = svg.querySelector('.gmirror');
   if (old) old.remove();
@@ -366,12 +370,12 @@ function drawMirrorLines(svg, rows, cols, mirror) {
   if (mirror.v != null) {
     const x = gutter + mirror.v / 2 * C;
     line(x, 0, x, rows * C);
-    handle('v', x - 8, rows * C + 1, 16, 16, 'ew-resize');
+    handle('v', x - 8, Number(svg.dataset.stripY) + 2, 16, MIRROR_STRIP - 4, 'ew-resize');
   }
   if (mirror.h != null) {
     const y = mirror.h / 2 * C;
     line(gutter, y, gutter + cols * C, y);
-    handle('h', 1, y - 8, Math.max(8, gutter - 2), 16, 'ns-resize');
+    handle('h', Number(svg.dataset.stripX) + 2, y - 8, MIRROR_STRIP - 4, 16, 'ns-resize');
   }
   svg.append(g);
 }
