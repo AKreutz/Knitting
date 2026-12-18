@@ -266,6 +266,132 @@ check('a mirrored fill mirrors the area filled, not the click', () => {
   eq('area', fillMode.result(g, fillMode.start(paintTools(g, 2), press(0), [0, 0]), mirror).colors, '210002');
 });
 
+// A box is { top, left, rows, cols }; a block { rows, cols, colors } of cells cut from a grid.
+const block = (rows, cols, colors) => ({ rows, cols, colors });
+check('boxes', () => {
+  eq('of two corners', boxOf([2, 3], [0, 1]), { top: 0, left: 1, rows: 3, cols: 3 });
+  eq('has', [boxHas(boxOf([0, 0], [1, 1]), [1, 1]), boxHas(boxOf([0, 0], [1, 1]), [2, 0])], [true, false]);
+  eq('clipped', clipBox({ top: -1, left: 2, rows: 3, cols: 3 }, 4, 4), { top: 0, left: 2, rows: 2, cols: 2 });
+  eq('all outside', clipBox({ top: 5, left: 0, rows: 1, cols: 1 }, 4, 4), null);
+});
+check('cut and clear a box', () => {
+  // 1 2 3
+  // 4 5 6
+  const g = grid(2, 3, '000000', '123456'), box = boxOf([0, 1], [1, 2]);
+  eq('cut', cutBlock(g, box), block(2, 2, '2356'));
+  eq('clear', clearBox(g, box).colors, '100400');
+  eq('stitches kept', clearBox(grid(1, 1, '5', '1'), boxOf([0, 0], [0, 0])).stitches, '5');
+});
+check('flip and rotate a block', () => {
+  // 1 2 3
+  // 4 5 6
+  const b = block(2, 3, '123456');
+  eq('left and right', flipBlock(b, 'leftRight'), block(2, 3, '321654'));
+  eq('top and bottom', flipBlock(b, 'topBottom'), block(2, 3, '456123'));
+  // 4 1
+  // 5 2
+  // 6 3
+  eq('clockwise', rotateBlock(b), block(3, 2, '415263'));
+  eq('four turns', rotateBlock(rotateBlock(rotateBlock(rotateBlock(b)))), b);
+});
+check('place a block', () => {
+  const g = grid(2, 3, '000000', '111111'), b = block(1, 2, '20');
+  eq('No color lets through', placeBlock(g, b, 0, 1, false, null).colors, '121111');
+  eq('opaque', placeBlock(g, b, 0, 1, true, null).colors, '120111');
+  eq('clipped', placeBlock(g, b, 1, 2, false, null).colors, '111112');
+  eq('mirrored', placeBlock(grid(1, 4, '0000'), block(1, 1, '3'), 0, 0, false, { v: 4, h: null }).colors, '3003');
+  // A block over the mirror line: its own cells win over the images of the others.
+  eq('own cells win', placeBlock(grid(1, 4, '0000'), block(1, 2, '12'), 0, 1, false, { v: 4, h: null }).colors, '0120');
+});
+check('merge the added colors of a block', () => {
+  const g = grid(1, 1, '0', '0', ['Navy']);
+  g.customColors = ['#111'];
+  const m = mergeColors(g, block(1, 4, '1456'), ['Red', 'navy', 'Mint'], ['#r', '#n', '#m']);
+  eq('names', m.names, ['Navy', 'Red', 'Mint']);
+  eq('shades', m.shades, ['#111', '#r', '#m']);
+  eq('colors renumbered', m.colors, '1546');
+  const unused = mergeColors(g, block(1, 1, '1'), ['Red'], ['#r']);
+  eq('an unused color is not added', unused.names, ['Navy']);
+  const full = grid(1, 1, '0', '0', Array.from({ length: GRID_CONST.MAX_CUSTOM_COLORS }, (_, i) => 'c' + i));
+  eq('too many', mergeColors(full, block(1, 1, '4'), ['Red'], ['#r']), null);
+  eq('one already there fits', !!mergeColors(full, block(1, 1, '4'), ['C3'], ['#r']), true);
+});
+check('flip or rotate a selection in place', () => {
+  // 1 2 0
+  // 0 0 0
+  const g = grid(2, 3, '000000', '120000');
+  const flipped = transformSelection(g, boxOf([0, 0], [0, 1]), b => flipBlock(b, 'leftRight'));
+  eq('flipped', flipped.grid.colors, '210000');
+  // Turned about its top left cell: the cell it left is No color, and the box follows.
+  const turned = transformSelection(g, boxOf([0, 0], [0, 1]), rotateBlock);
+  eq('turned', turned.grid.colors, '100200');
+  eq('box', turned.box, { top: 0, left: 0, rows: 2, cols: 1 });
+  // Opaque: the block's No color cells overwrite.
+  eq('opaque', transformSelection(grid(1, 2, '00', '10'), boxOf([0, 0], [0, 1]), b => flipBlock(b, 'leftRight')).grid.colors, '01');
+  const cut = transformSelection(grid(2, 2, '0000', '1200'), boxOf([0, 0], [0, 1]), rotateBlock);
+  eq('kept in the grid', [cut.grid.colors, cut.box], ['1020', { top: 0, left: 0, rows: 2, cols: 1 }]);
+  const off = transformSelection(grid(1, 3, '000', '012'), boxOf([0, 1], [0, 2]), rotateBlock);
+  eq('cells off the grid dropped', [off.grid.colors, off.box], ['010', { top: 0, left: 1, rows: 1, cols: 1 }]);
+});
+
+const selectMode = COLOR_MODES.select;
+function selectTools(g, ui) {
+  const tools = paintTools(g, 1, ui || {});
+  tools.said = null;
+  tools.say = text => { tools.said = text; };
+  return tools;
+}
+check('select mode selects a box, and a click drops it', () => {
+  const g = grid(3, 3, '000000000'), tools = selectTools(g);
+  const s = selectMode.start(tools, press(0), [0, 0]);
+  selectMode.move(s, [1, 2]);
+  eq('no change to the cells', selectMode.result(g, s, null), g);
+  eq('outlined', selectMode.overlay(s), boxOf([0, 0], [1, 2]));
+  selectMode.end(tools, s);
+  eq('selected', tools.ui.selection, boxOf([0, 0], [1, 2]));
+  const click = selectMode.start(tools, press(0), [2, 2]);
+  selectMode.end(tools, click);
+  eq('dropped', tools.ui.selection, null);
+  eq('right does nothing', selectMode.start(tools, press(2), [0, 0]), null);
+});
+check('dragging a selection moves it, leaving No color', () => {
+  // 1 0 0
+  // 2 0 0
+  const g = grid(2, 3, '000000', '100200'), tools = selectTools(g, { selection: boxOf([0, 0], [1, 1]) });
+  const s = selectMode.start(tools, press(0), [1, 1]);
+  selectMode.move(s, [1, 2]);
+  eq('moved', selectMode.result(g, s, { v: 6, h: null }).colors, '010020');
+  eq('outlined there', selectMode.overlay(s), boxOf([0, 1], [1, 2]));
+  selectMode.move(s, [1, 3]);
+  eq('moved off the edge', selectMode.result(g, s, null).colors, '001002');
+  selectMode.end(tools, s);
+  eq('selection kept in the grid', tools.ui.selection, boxOf([0, 2], [1, 2]));
+});
+check('a moved selection lets its No color cells through', () => {
+  const g = grid(1, 3, '000', '103'), tools = selectTools(g, { selection: boxOf([0, 0], [0, 1]) });
+  const s = selectMode.start(tools, press(0), [0, 0]);
+  selectMode.move(s, [0, 1]);
+  eq('kept the 3', selectMode.result(g, s, null).colors, '013');
+});
+check('a click places a floating paste, with its colors and the mirror', () => {
+  const g = grid(1, 4, '0000', '0000', ['Navy']);
+  g.customColors = ['#111'];
+  const ui = { floating: { block: block(1, 1, '5'), names: ['Red', 'navy'], shades: ['#r', '#n'], at: [0, 0] } };
+  const tools = selectTools(g, ui);
+  const s = selectMode.start(tools, press(0), [0, 0]);
+  eq('moving does not move it', selectMode.move(s, [0, 2]), false);
+  eq('placed mirrored, as Navy', selectMode.result(g, s, { v: 4, h: null }).colors, '4004');
+  eq('names kept', selectMode.result(g, s, null).colorNames, ['Navy']);
+  selectMode.end(tools, s);
+  eq('placed once', [ui.floating, ui.selection], [null, boxOf([0, 0], [0, 0])]);
+});
+check('a paste with too many colors is refused', () => {
+  const g = grid(1, 1, '0', '0', Array.from({ length: GRID_CONST.MAX_CUSTOM_COLORS }, (_, i) => 'c' + i));
+  const ui = { floating: { block: block(1, 1, '4'), names: ['Red'], shades: ['#r'], at: [0, 0] } }, tools = selectTools(g, ui);
+  eq('no stroke', selectMode.start(tools, press(0), [0, 0]), null);
+  eq('said', tools.said, TC.tooManyColors);
+});
+
 async function checkAsync(name, fn) {
   try { await fn(); } catch (err) { count++; failures.push(name + ': threw ' + err); }
 }
@@ -498,6 +624,88 @@ async function editorTests() {
     g.click(0, 0, 0);
     eq('painted mirrored', ui.history.current.colors, '1010');
     eq('one step', ui.history.index, 1);
+    g.done();
+  });
+  const keyOn = (target, key, mods) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, mods || {})));
+  await checkAsync('copy in one grid, paste into another with its added color', async () => {
+    colorClipboard = null;
+    const a = { layer: 'colors', mode: 'select' }, source = grid(2, 2, '0000', '4100', ['Navy']);
+    source.customColors = ['#2c3e57'];
+    let g = onGrid(a, source);
+    g.at('pointerdown', 0, 0, 0);
+    g.at('pointermove', 0, 1, 0);
+    g.at('pointerup', 0, 1, 0);
+    eq('selected', a.selection, boxOf([0, 0], [0, 1]));
+    eq('outlined', !!q('.gselect'), true);
+    ctrl(g.paint, 'c');
+    eq('nothing changed', a.history.index, 0);
+    g.done();
+    const b = { layer: 'colors', mode: 'paint' };
+    g = onGrid(b, grid(2, 3, '000000'));
+    ctrl(g.paint, 'v');
+    eq('switched to select', b.mode, 'select');
+    g.at('pointermove', 1, 1, 0);
+    eq('floating where the pointer is', b.floating.at, [1, 1]);
+    eq('previewed', !!q('.gfloat'), true);
+    g.click(1, 1, 0);
+    eq('placed', b.history.current.colors, '000041');
+    eq('with its color', b.history.current.colorNames, ['Navy']);
+    eq('one step, placed once', [b.history.index, b.floating], [1, null]);
+    eq('the placed cells are selected', b.selection, boxOf([1, 1], [1, 2]));
+    g.done();
+  });
+  await checkAsync('ctrl+v with nothing copied does nothing', async () => {
+    colorClipboard = null;
+    const ui = { layer: 'colors' }, g = onGrid(ui, grid(1, 1, '0'));
+    ctrl(g.paint, 'v');
+    eq('nothing', [ui.mode, ui.floating || null], ['paint', null]);
+    g.done();
+  });
+  await checkAsync('cut, delete and escape', async () => {
+    colorClipboard = null;
+    const ui = { layer: 'colors', mode: 'select' }, g = onGrid(ui, grid(1, 3, '000', '123'));
+    ui.selection = boxOf([0, 0], [0, 0]);
+    ctrl(g.paint, 'x');
+    eq('cut', [ui.history.current.colors, colorClipboard.block], ['023', block(1, 1, '1')]);
+    ui.selection = boxOf([0, 1], [0, 1]);
+    keyOn(g.paint, 'Delete');
+    eq('cleared', [ui.history.current.colors, ui.history.index], ['003', 2]);
+    keyOn(g.paint, 'Escape');
+    eq('dropped', ui.selection, null);
+    ctrl(g.paint, 'v');
+    keyOn(g.paint, 'Escape');
+    eq('paste cancelled', [ui.floating, ui.history.index], [null, 2]);
+    g.done();
+  });
+  await checkAsync('flip and rotate buttons act on the selection, then on a floating paste', async () => {
+    colorClipboard = null;
+    const ui = { layer: 'colors', mode: 'select' }, g = onGrid(ui, grid(2, 2, '0000', '1200'));
+    eq('off without a selection', q('[data-g=rotate]').disabled, true);
+    ui.selection = boxOf([0, 0], [0, 1]);
+    keyOn(g.paint, 'p');
+    keyOn(g.paint, 's');
+    eq('a mode switch drops it', ui.selection, null);
+    ui.selection = boxOf([0, 0], [0, 1]);
+    q('[data-g=layer-colors]').click();
+    q('[data-g=flip-lr]').click();
+    eq('flipped', ui.history.current.colors, '2100');
+    q('[data-g=rotate]').click();
+    eq('rotated', [ui.history.current.colors, ui.selection], ['2010', boxOf([0, 0], [1, 0])]);
+    ctrl(g.paint, 'c');
+    ctrl(g.paint, 'v');
+    q('[data-g=flip-tb]').click();
+    eq('the floating block flipped', ui.floating.block, block(2, 1, '12'));
+    eq('no step for it', ui.history.index, 2);
+    g.done();
+  });
+  await checkAsync('undo drops the selection', async () => {
+    const ui = { layer: 'colors', mode: 'select' }, g = onGrid(ui, grid(1, 2, '00', '10'));
+    ui.selection = boxOf([0, 0], [0, 0]);
+    keyOn(g.paint, 'Delete');
+    ui.selection = boxOf([0, 1], [0, 1]);
+    ctrl(g.paint, 'z');
+    eq('dropped', [ui.selection, ui.history.current.colors], [null, '10']);
     g.done();
   });
   await checkAsync('a grid of another size starts a new history', async () => {
