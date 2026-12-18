@@ -135,6 +135,7 @@ class WebTest {
             colors = { "" },
             importGrid = { WebAnswer(400, "") },
             gridScript = { ByteArray(0) },
+            colorToolsScript = { ByteArray(0) },
         )
         val job = launch { server.run() }
         try {
@@ -161,6 +162,7 @@ class WebTest {
         colors: suspend () -> String = { "{}" },
         importGrid: suspend (String) -> WebAnswer = { WebAnswer(200, "{}") },
         gridScript: () -> ByteArray = { ByteArray(0) },
+        colorToolsScript: () -> ByteArray = { ByteArray(0) },
         block: suspend (Int) -> Unit,
     ) = runBlocking {
         val server = CounterWebServer(
@@ -176,6 +178,7 @@ class WebTest {
             colors = colors,
             importGrid = importGrid,
             gridScript = gridScript,
+            colorToolsScript = colorToolsScript,
         )
         val job = launch { server.run() }
         try {
@@ -290,5 +293,10 @@ class WebTest {
     @Test
     fun servesGridScript() = serving(gridScript = { "var g;".toByteArray() }) { port ->
         assertEquals(200 to "var g;", request(port, "/grid.js"))
+    }
+
+    @Test
+    fun servesColorToolsScript() = serving(colorToolsScript = { "var c;".toByteArray() }) { port ->
+        assertEquals(200 to "var c;", request(port, "/colortools.js"))
     }
 }

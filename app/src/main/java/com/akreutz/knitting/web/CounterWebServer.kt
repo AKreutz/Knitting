@@ -21,10 +21,10 @@ import java.security.MessageDigest
 /**
  * A minimal HTTP server that lets a browser on the same network read and change the counters.
  *
- * `GET /` serves [page], `GET /projects.js` serves [script] and `GET /grid.js` serves [gridScript]. Every path under
- * `/api/` needs the [pin] in an `X-Pin` header, so a page from another site cannot use them (the header forces a
- * preflight, which this server never allows): `GET /api/state`, `POST /api/step`, `GET /api/projects`,
- * `GET /api/project?id=`, `POST /api/project`, `GET /api/colors` and `POST /api/grid/import`.
+ * `GET /` serves [page], `GET /projects.js` serves [script], `GET /grid.js` serves [gridScript] and `GET /colortools.js`
+ * serves [colorToolsScript]. Every path under `/api/` needs the [pin] in an `X-Pin` header, so a page from another site
+ * cannot use them (the header forces a preflight, which this server never allows): `GET /api/state`, `POST /api/step`,
+ * `GET /api/projects`, `GET /api/project?id=`, `POST /api/project`, `GET /api/colors` and `POST /api/grid/import`.
  */
 class CounterWebServer(
     private val port: Int,
@@ -39,6 +39,7 @@ class CounterWebServer(
     private val colors: suspend () -> String,
     private val importGrid: suspend (String) -> WebAnswer,
     private val gridScript: () -> ByteArray,
+    private val colorToolsScript: () -> ByteArray,
 ) {
     /** The port the server listens on, once it does; differs from the requested one when that is 0. */
     val boundPort = CompletableDeferred<Int>()
@@ -122,6 +123,8 @@ class CounterWebServer(
             request.method == "POST" && request.path == "/api/project" -> answer(saveProject(request.body))
             request.method == "GET" && request.path == "/grid.js" ->
                 Response(200, "text/javascript; charset=utf-8", gridScript())
+            request.method == "GET" && request.path == "/colortools.js" ->
+                Response(200, "text/javascript; charset=utf-8", colorToolsScript())
             request.method == "GET" && request.path == "/api/colors" -> json(colors())
             request.method == "POST" && request.path == "/api/grid/import" -> answer(importGrid(request.body))
             api && request.path in API_PATHS -> Response(405, "text/plain", "Method not allowed".toByteArray())

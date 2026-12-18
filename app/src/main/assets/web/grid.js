@@ -232,6 +232,7 @@ function mountGridEditor(box, grid, options) {
   }
   ui.layer = ui.layer || 'stitches';
   ui.tool = ui.tool || { stitches: 1, colors: 1 };
+  ui.mode = ui.mode || 'paint';
   const root = el('div', 'gedit');
   const tools = el('div', 'gtools');
   const paint = el('div', 'gpaint');
@@ -326,8 +327,18 @@ function mountGridEditor(box, grid, options) {
 
   const crossTool = () => ui.layer === 'stitches' && (ui.tool.stitches === GRID_CONST.CROSS_LEFT || ui.tool.stitches === GRID_CONST.CROSS_RIGHT);
 
+  // The Colors layer is painted by its active mode (colortools.js), which gets what it needs from the editor here.
+  const colorMode = () => COLOR_MODES[ui.mode] || COLOR_MODES.paint;
+  const colorTools = {
+    ui,
+    grid: () => ui.history.current,
+    value: () => ui.tool.colors,
+    pick: value => { ui.tool.colors = value; renderTools(); }
+  };
+
   // What the stroke so far paints on the grid it started from: on the guides layer, the line it draws.
   function strokeGrid() {
+    if (stroke.color) return colorMode().result(stroke.start, stroke.color);
     if (stroke.guide) return withGuide(stroke.start, stroke.first, stroke.last);
     const value = ui.tool[ui.layer];
     if (crossTool()) {
@@ -338,7 +349,22 @@ function mountGridEditor(box, grid, options) {
   }
 
   paint.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || stroke) return;
+    if (stroke) return;
+    if (ui.layer === 'colors') {
+      // The right button paints too: with No color.
+      if (e.button !== 0 && e.button !== 2) return;
+      const cell = cellAt(e, false);
+      if (!cell) return;
+      e.preventDefault();
+      paint.focus({ preventScroll: true });
+      const state = colorMode().start(colorTools, e, cell);
+      if (!state) return;
+      paint.setPointerCapture(e.pointerId);
+      stroke = { id: e.pointerId, start: ui.history.current, color: state };
+      schedule(strokeGrid());
+      return;
+    }
+    if (e.button !== 0) return;
     const guide = ui.layer === 'guides';
     // A guide line can start on a corner of the grid's edge, a little outside its cells.
     const p = pointAt(e), g = ui.history.current;
@@ -355,6 +381,10 @@ function mountGridEditor(box, grid, options) {
     if (!stroke || e.pointerId !== stroke.id) return;
     // The button is up without a pointerup having come (the window lost it): the stroke ended where it was.
     if (e.pointerType === 'mouse' && e.buttons === 0) { finish(e, true); return; }
+    if (stroke.color) {
+      if (colorMode().move(stroke.color, cellAt(e, true))) schedule(strokeGrid());
+      return;
+    }
     if (stroke.guide) {
       const corner = cornerAt(e);
       if (corner[0] === stroke.last[0] && corner[1] === stroke.last[1]) return;
@@ -389,6 +419,8 @@ function mountGridEditor(box, grid, options) {
   paint.addEventListener('pointercancel', e => finish(e, false));
   // Losing the pointer mid-stroke drops the stroke; after a pointerup there is none left to drop.
   paint.addEventListener('lostpointercapture', e => finish(e, false));
+  // On the Colors layer the right button erases, so it opens no menu there.
+  paint.addEventListener('contextmenu', e => { if (ui.layer === 'colors') e.preventDefault(); });
 
   function undo() { if (ui.history.canUndo) { ui.history.undo(); schedule(ui.history.current, true); changed(); } }
   function redo() { if (ui.history.canRedo) { ui.history.redo(); schedule(ui.history.current, true); changed(); } }
@@ -452,6 +484,7 @@ function mountGridEditor(box, grid, options) {
       }
       // A color that is gone after an undo is no tool any more.
       if (ui.tool.colors >= shades.length) ui.tool.colors = 1;
+      tools.append(el('span', 'ghint', TC.hint));
     }
     tools.append(el('span', 'gsep'));
     const action = (label, key, onclick, enabled) => {

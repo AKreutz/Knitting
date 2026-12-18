@@ -51,6 +51,7 @@ class WebCounterService : Service() {
                     colors = { WebGrids.colors() },
                     importGrid = { WebGrids.import(it) },
                     gridScript = { assets.open(GRID_SCRIPT).use { it.readBytes() } },
+                    colorToolsScript = { assets.open(COLOR_TOOLS_SCRIPT).use { it.readBytes() } },
                 )
                 try {
                     server.boundPort.invokeOnCompletion { if (it == null) WebStatus.set(WebConnection.Running) }
@@ -116,5 +117,6 @@ class WebCounterService : Service() {
         const val PAGE = "web/index.html"
         const val SCRIPT = "web/projects.js"
         const val GRID_SCRIPT = "web/grid.js"
+        const val COLOR_TOOLS_SCRIPT = "web/colortools.js"
     }
 }
