@@ -232,6 +232,40 @@ check('alt picks in every mode, and only Paint starts a line', () => {
   }
 });
 
+// A mirror line's place is counted in half cells from the top or left edge: 2 is the edge after the first cell, 3 the
+// middle of the second.
+const sortedCells = cells => cells.map(c => c.join()).sort();
+check('mirror at an edge', () => {
+  eq('left and right', sortedCells(mirroredCells([[0, 0]], { v: 4, h: null }, 1, 4)), ['0,0', '0,3']);
+  eq('top and bottom', sortedCells(mirroredCells([[0, 1]], { v: null, h: 2 }, 2, 2)), ['0,1', '1,1']);
+});
+check('mirror through a middle cell', () => {
+  eq('itself', sortedCells(mirroredCells([[0, 1]], { v: 3, h: null }, 1, 3)), ['0,1']);
+  eq('neighbor', sortedCells(mirroredCells([[0, 0]], { v: 3, h: null }, 1, 3)), ['0,0', '0,2']);
+});
+check('mirror both ways', () =>
+  eq('four', sortedCells(mirroredCells([[0, 0]], { v: 4, h: 4 }, 4, 4)), ['0,0', '0,3', '3,0', '3,3']));
+check('mirrored cells outside the grid are dropped', () =>
+  eq('dropped', sortedCells(mirroredCells([[0, 0], [0, 3]], { v: 2, h: null }, 1, 4)), ['0,0', '0,1', '0,3']));
+check('no mirror lines', () => eq('same', mirroredCells([[1, 1]], { v: null, h: null }, 3, 3), [[1, 1]]));
+check('mirror line places snap to half cells', () => {
+  eq('edge', mirrorPlace(2.1, 4), 4);
+  eq('middle', mirrorPlace(1.4, 4), 3);
+  eq('not on the outer edge', [mirrorPlace(-3, 4), mirrorPlace(0, 4), mirrorPlace(4, 4), mirrorPlace(9, 4)], [1, 1, 7, 7]);
+});
+check('the modes paint mirrored', () => {
+  const g = grid(2, 4, '00000000'), tools = paintTools(g, 1), mirror = { v: 4, h: null };
+  eq('paint', paintMode.result(g, paintMode.start(tools, press(0), [1, 0]), mirror).colors, '00001001');
+  const box = rectMode.start(tools, press(0), [0, 0]);
+  rectMode.move(box, [1, 1]);
+  eq('rectangle', rectMode.result(g, box, mirror).colors, '11111111');
+});
+check('a mirrored fill mirrors the area filled, not the click', () => {
+  // The right half is still empty: filling from the mirrored cell would flood it.
+  const g = grid(1, 6, '000000', '010000'), mirror = { v: 6, h: null };
+  eq('area', fillMode.result(g, fillMode.start(paintTools(g, 2), press(0), [0, 0]), mirror).colors, '210002');
+});
+
 async function checkAsync(name, fn) {
   try { await fn(); } catch (err) { count++; failures.push(name + ': threw ' + err); }
 }
@@ -430,6 +464,40 @@ async function editorTests() {
     eq('filled', ui.history.current.colors, '111111222');
     g.click(2, 1, 0);
     eq('same color again: no step', ui.history.index, 2);
+    g.done();
+  });
+  await checkAsync('the mirror toggles put a line in the middle, on the colors layer only', async () => {
+    const ui = { layer: 'colors' };
+    mount(grid(3, 5, '000000000000000'), ui);
+    eq('none yet', q('.gmirror'), null);
+    q('[data-g=mirror-v]').click();
+    eq('vertical in the middle', [ui.mirror.v, ui.mirror.h], [5, null]);
+    eq('pressed', q('[data-g=mirror-v]').getAttribute('aria-pressed'), 'true');
+    eq('one handle', q('.gmirror').querySelectorAll('[data-mirror]').length, 1);
+    q('[data-g=mirror-h]').click();
+    eq('both', [ui.mirror.v, ui.mirror.h], [5, 3]);
+    eq('two handles', q('.gmirror').querySelectorAll('[data-mirror]').length, 2);
+    q('[data-g=layer-stitches]').click();
+    eq('hidden on stitches', q('.gmirror'), null);
+    q('[data-g=layer-colors]').click();
+    q('[data-g=mirror-v]').click();
+    eq('vertical off', [ui.mirror.v, q('.gmirror').querySelectorAll('[data-mirror]').length], [null, 1]);
+  });
+  await checkAsync('a mirror line is dragged by its handle, and that is no undo step', async () => {
+    const ui = { layer: 'colors', mirror: { v: 4, h: null } }, g = onGrid(ui, grid(1, 4, '0000'));
+    // The grid captures the pointer, so after the press on the handle the events go to the grid.
+    const event = (type, x) => (type === 'pointerdown' ? q('[data-mirror=v]') : g.paint).dispatchEvent(new PointerEvent(type, {
+      pointerId: 2, clientX: x, clientY: 50, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+      bubbles: true, cancelable: true
+    }));
+    event('pointerdown', 100);
+    event('pointermove', 20 + 40 * 1.45);
+    eq('snapped to the middle of the second cell', ui.mirror.v, 3);
+    event('pointerup', 20 + 40 * 1.45);
+    eq('no step', ui.history.index, 0);
+    g.click(0, 0, 0);
+    eq('painted mirrored', ui.history.current.colors, '1010');
+    eq('one step', ui.history.index, 1);
     g.done();
   });
   await checkAsync('a grid of another size starts a new history', async () => {

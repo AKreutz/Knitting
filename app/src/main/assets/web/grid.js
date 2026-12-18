@@ -233,6 +233,7 @@ function mountGridEditor(box, grid, options) {
   ui.layer = ui.layer || 'stitches';
   ui.tool = ui.tool || { stitches: 1, colors: 1 };
   ui.mode = ui.mode || 'paint';
+  ui.mirror = ui.mirror || { v: null, h: null };
   const root = el('div', 'gedit');
   const tools = el('div', 'gtools');
   const paint = el('div', 'gpaint');
@@ -245,7 +246,7 @@ function mountGridEditor(box, grid, options) {
   message.setAttribute('role', 'alert');
   root.append(tools, actions, message, paint);
   box.append(root);
-  let shown = ui.history.current, stroke = null, frame = 0, view = null;
+  let shown = ui.history.current, stroke = null, frame = 0, view = null, mirrorDrag = null;
 
   // Draws the whole grid, with its color dots.
   const draw = g => {
@@ -255,7 +256,17 @@ function mountGridEditor(box, grid, options) {
     const svg = view.querySelector('svg');
     // Cells no smaller than 16 px; a wider grid scrolls.
     svg.style.minWidth = Math.round(Number(svg.viewBox.baseVal.width) * 16 / Number(svg.dataset.cell)) + 'px';
+    showMirror();
   };
+  // The mirror lines, on the Colors layer only; a grid that got smaller keeps them inside it.
+  function showMirror() {
+    const svg = view && view.querySelector('svg');
+    if (!svg) return;
+    const m = ui.mirror;
+    if (m.v != null) m.v = mirrorPlace(m.v / 2, shown.cols);
+    if (m.h != null) m.h = mirrorPlace(m.h / 2, shown.rows);
+    drawMirrorLines(svg, shown.rows, shown.cols, ui.layer === 'colors' ? m : null);
+  }
   // While a stroke goes on, only the rows it changes are drawn again, once a frame; after it the whole grid.
   const schedule = (g, whole) => {
     shown = g;
@@ -338,7 +349,7 @@ function mountGridEditor(box, grid, options) {
 
   // What the stroke so far paints on the grid it started from: on the guides layer, the line it draws.
   function strokeGrid() {
-    if (stroke.color) return colorMode().result(stroke.start, stroke.color);
+    if (stroke.color) return colorMode().result(stroke.start, stroke.color, ui.mirror);
     if (stroke.guide) return withGuide(stroke.start, stroke.first, stroke.last);
     const value = ui.tool[ui.layer];
     if (crossTool()) {
@@ -349,8 +360,17 @@ function mountGridEditor(box, grid, options) {
   }
 
   paint.addEventListener('pointerdown', e => {
-    if (stroke) return;
+    if (stroke || mirrorDrag) return;
     if (ui.layer === 'colors') {
+      // A mirror line's handle moves the line.
+      const handle = e.target.closest && e.target.closest('[data-mirror]');
+      if (handle) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        paint.setPointerCapture(e.pointerId);
+        mirrorDrag = { id: e.pointerId, axis: handle.dataset.mirror };
+        return;
+      }
       // The right button paints too: with No color.
       if (e.button !== 0 && e.button !== 2) return;
       const cell = cellAt(e, false);
@@ -378,6 +398,13 @@ function mountGridEditor(box, grid, options) {
     schedule(strokeGrid());
   });
   paint.addEventListener('pointermove', e => {
+    if (mirrorDrag && e.pointerId === mirrorDrag.id) {
+      const p = pointAt(e), g = ui.history.current, axis = mirrorDrag.axis;
+      if (!p) return;
+      const place = axis === 'v' ? mirrorPlace(p.col, g.cols) : mirrorPlace(p.row, g.rows);
+      if (place !== ui.mirror[axis]) { ui.mirror[axis] = place; showMirror(); }
+      return;
+    }
     if (!stroke || e.pointerId !== stroke.id) return;
     // The button is up without a pointerup having come (the window lost it): the stroke ended where it was.
     if (e.pointerType === 'mouse' && e.buttons === 0) { finish(e, true); return; }
@@ -415,10 +442,12 @@ function mountGridEditor(box, grid, options) {
     }
     schedule(ui.history.current, true);
   };
-  paint.addEventListener('pointerup', e => finish(e, true));
-  paint.addEventListener('pointercancel', e => finish(e, false));
+  // Moving a mirror line ends with the pointer, wherever it is then; it is no undo step.
+  const endMirrorDrag = e => { if (mirrorDrag && e.pointerId === mirrorDrag.id) mirrorDrag = null; };
+  paint.addEventListener('pointerup', e => { endMirrorDrag(e); finish(e, true); });
+  paint.addEventListener('pointercancel', e => { endMirrorDrag(e); finish(e, false); });
   // Losing the pointer mid-stroke drops the stroke; after a pointerup there is none left to drop.
-  paint.addEventListener('lostpointercapture', e => finish(e, false));
+  paint.addEventListener('lostpointercapture', e => { endMirrorDrag(e); finish(e, false); });
   // On the Colors layer the right button erases, so it opens no menu there.
   paint.addEventListener('contextmenu', e => { if (ui.layer === 'colors') e.preventDefault(); });
   // The keys of the Colors layer's modes, while the grid has the focus and no stroke goes on.
@@ -491,7 +520,21 @@ function mountGridEditor(box, grid, options) {
         b.onclick = () => { ui.mode = name; renderTools(); };
         modes.append(b);
       }
-      tools.append(modes, el('span', 'gsep'));
+      // The mirror lines start in the middle of the grid.
+      const mirrors = el('div', 'glayer');
+      mirrors.setAttribute('role', 'group');
+      mirrors.setAttribute('aria-label', TC.mirror);
+      const g = ui.history.current;
+      for (const [axis, label, hint, middle] of [['v', TC.mirrorV, TC.mirrorVHint, g.cols], ['h', TC.mirrorH, TC.mirrorHHint, g.rows]]) {
+        const b = el('button', '', label);
+        b.type = 'button';
+        b.title = hint;
+        b.setAttribute('aria-pressed', ui.mirror[axis] != null);
+        b.dataset.g = 'mirror-' + axis;
+        b.onclick = () => { ui.mirror[axis] = ui.mirror[axis] == null ? middle : null; renderTools(); };
+        mirrors.append(b);
+      }
+      tools.append(modes, el('span', 'gsep'), mirrors, el('span', 'gsep'));
     }
     const pick = value => { ui.tool[ui.layer] = value; renderTools(); };
     if (ui.layer === 'guides') {
@@ -526,6 +569,8 @@ function mountGridEditor(box, grid, options) {
       const again = tools.querySelector('[data-g="' + focused + '"]');
       if (again && !again.disabled) again.focus();
     }
+    // A layer or a mirror toggle may have changed which lines show.
+    showMirror();
   }
 
   function renderActions() {
