@@ -183,6 +183,55 @@ check('a last cell outside the grid is no line start', () => {
   eq('one cell', paintMode.result(g, paintMode.start(tools, press(0, { shiftKey: true }), [0, 1])).colors, '01');
 });
 
+check('box cells', () => {
+  eq('one cell', boxCells([1, 1], [1, 1]), [[1, 1]]);
+  eq('any corners', boxCells([1, 2], [0, 1]), [[0, 1], [0, 2], [1, 1], [1, 2]]);
+});
+check('fill cells', () => {
+  // 1 1 0
+  // 0 1 0
+  // 1 0 1
+  const g = grid(3, 3, '000000000', '110010101');
+  const sorted = cells => cells.map(c => c.join()).sort();
+  eq('connected by sides', sorted(fillCells(g, [0, 0])), ['0,0', '0,1', '1,1']);
+  eq('not through diagonals', sorted(fillCells(g, [2, 0])), ['2,0']);
+  eq('the empty area', sorted(fillCells(g, [0, 2])), ['0,2', '1,2']);
+  eq('a whole grid', fillCells(grid(2, 2, '0000'), [1, 1]).length, 4);
+});
+
+const rectMode = COLOR_MODES.rectangle, fillMode = COLOR_MODES.fill;
+check('rectangle mode fills the box dragged', () => {
+  const g = grid(3, 3, '000000000'), tools = paintTools(g, 2);
+  const s = rectMode.start(tools, press(0), [0, 2]);
+  eq('one cell first', rectMode.result(g, s).colors, '002000000');
+  eq('moved', rectMode.move(s, [1, 1]), true);
+  eq('same cell again', rectMode.move(s, [1, 1]), false);
+  eq('box', rectMode.result(g, s).colors, '022022000');
+  rectMode.move(s, [0, 2]);
+  eq('shrunk back', rectMode.result(g, s).colors, '002000000');
+});
+check('the right button clears a box', () => {
+  const g = grid(2, 2, '0000', '1111'), s = rectMode.start(paintTools(g, 2), press(2), [0, 0]);
+  rectMode.move(s, [0, 1]);
+  eq('cleared', rectMode.result(g, s).colors, '0011');
+});
+check('fill mode fills the area clicked', () => {
+  const g = grid(2, 3, '000000', '100100'), tools = paintTools(g, 3);
+  const s = fillMode.start(tools, press(0), [0, 2]);
+  eq('moving changes nothing', fillMode.move(s, [0, 0]), false);
+  eq('filled', fillMode.result(g, s).colors, '133133');
+  eq('right clears', fillMode.result(g, fillMode.start(tools, press(2), [0, 0])).colors, '000000');
+});
+check('alt picks in every mode, and only Paint starts a line', () => {
+  for (const mode of [rectMode, fillMode]) {
+    const tools = paintTools(grid(1, 1, '0', '2'), 1);
+    eq('no stroke', mode.start(tools, press(0, { altKey: true }), [0, 0]), null);
+    eq('picked', tools.picked, 2);
+    mode.start(tools, press(0), [0, 0]);
+    eq('no line start', tools.ui.lastCell, undefined);
+  }
+});
+
 async function checkAsync(name, fn) {
   try { await fn(); } catch (err) { count++; failures.push(name + ': threw ' + err); }
 }
@@ -340,6 +389,47 @@ async function editorTests() {
     g.click(0, 2, 0, { shiftKey: true });
     eq('colors', ui.history.current.colors, '001010100');
     eq('two steps', ui.history.index, 2);
+    g.done();
+  });
+  await checkAsync('the mode buttons show on the colors layer only', async () => {
+    const ui = { layer: 'colors' };
+    mount(grid(1, 1, '0'), ui);
+    eq('paint pressed', q('[data-g=mode-paint]').getAttribute('aria-pressed'), 'true');
+    q('[data-g=mode-fill]').click();
+    eq('fill', [ui.mode, q('[data-g=mode-fill]').getAttribute('aria-pressed')], ['fill', 'true']);
+    q('[data-g=layer-stitches]').click();
+    eq('none on stitches', q('[data-g=mode-paint]'), null);
+  });
+  await checkAsync('P, R and F switch modes while the grid has the focus', async () => {
+    const ui = { layer: 'colors' };
+    mount(grid(1, 1, '0'), ui);
+    const key = (target, k, mods) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, mods || {})));
+    key(q('.gpaint'), 'r');
+    eq('rectangle', ui.mode, 'rectangle');
+    key(q('.gpaint'), 'F');
+    eq('fill, shift ignored', ui.mode, 'fill');
+    key(q('.gpaint'), 'p', { ctrlKey: true });
+    eq('not with ctrl', ui.mode, 'fill');
+    key(q('[data-g=colorName]'), 'p');
+    eq('not while typing', ui.mode, 'fill');
+    ui.layer = 'stitches';
+    key(q('.gpaint'), 'p');
+    eq('not on stitches', ui.mode, 'fill');
+  });
+  await checkAsync('a rectangle and a fill are one undo step each', async () => {
+    const ui = { layer: 'colors', mode: 'rectangle' }, g = onGrid(ui, grid(3, 3, '000000000'));
+    g.at('pointerdown', 0, 0, 0);
+    g.at('pointermove', 1, 1, 0);
+    g.at('pointermove', 1, 2, 0);
+    g.at('pointerup', 1, 2, 0);
+    eq('box', ui.history.current.colors, '111111000');
+    ui.mode = 'fill';
+    ui.tool.colors = 2;
+    g.click(2, 0, 0);
+    eq('filled', ui.history.current.colors, '111111222');
+    g.click(2, 1, 0);
+    eq('same color again: no step', ui.history.index, 2);
     g.done();
   });
   await checkAsync('a grid of another size starts a new history', async () => {

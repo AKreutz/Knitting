@@ -421,6 +421,15 @@ function mountGridEditor(box, grid, options) {
   paint.addEventListener('lostpointercapture', e => finish(e, false));
   // On the Colors layer the right button erases, so it opens no menu there.
   paint.addEventListener('contextmenu', e => { if (ui.layer === 'colors') e.preventDefault(); });
+  // The keys of the Colors layer's modes, while the grid has the focus and no stroke goes on.
+  paint.addEventListener('keydown', e => {
+    if (ui.layer !== 'colors' || stroke || e.ctrlKey || e.metaKey || e.altKey) return;
+    const hit = COLOR_MODE_KEYS.find(([, key]) => key === e.key.toLowerCase());
+    if (!hit) return;
+    ui.mode = hit[0];
+    renderTools();
+    e.preventDefault();
+  });
 
   function undo() { if (ui.history.canUndo) { ui.history.undo(); schedule(ui.history.current, true); changed(); } }
   function redo() { if (ui.history.canRedo) { ui.history.redo(); schedule(ui.history.current, true); changed(); } }
@@ -468,6 +477,22 @@ function mountGridEditor(box, grid, options) {
       layer.append(b);
     }
     tools.append(layer, el('span', 'gsep'));
+    if (ui.layer === 'colors') {
+      const modes = el('div', 'glayer');
+      modes.setAttribute('role', 'group');
+      modes.setAttribute('aria-label', TC.mode);
+      for (const [name, key] of COLOR_MODE_KEYS) {
+        const b = el('button', '', TC.modes[name]);
+        b.type = 'button';
+        b.title = TC.modes[name] + ' (' + key.toUpperCase() + ')';
+        b.setAttribute('aria-keyshortcuts', key.toUpperCase());
+        b.setAttribute('aria-pressed', ui.mode === name);
+        b.dataset.g = 'mode-' + name;
+        b.onclick = () => { ui.mode = name; renderTools(); };
+        modes.append(b);
+      }
+      tools.append(modes, el('span', 'gsep'));
+    }
     const pick = value => { ui.tool[ui.layer] = value; renderTools(); };
     if (ui.layer === 'guides') {
       tools.append(el('span', 'ghint', TG.guideHint));
