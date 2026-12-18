@@ -172,7 +172,11 @@
   .gactions .gadd input { width: 15em; height: 40px; }
   .gactions .tbtn { height: 40px; min-width: 0; padding: 0 14px; font-size: .9375rem; }
   .ed .gactions select.gcopy { width: auto; max-width: 16em; height: 40px; }
-  .greplace { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* The editor's toolbar is a column of rows, one for each kind of control (grid.js). */
+  .gedit > .gtools:first-child { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .grow .gend { display: flex; gap: 6px; margin-left: auto; }
+  .greplace { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .ed .greplace select { width: auto; max-width: 12em; height: 40px; }
   .ghint { font-size: .875rem; color: var(--taupe); }
   .gmsg { margin: 4px 0 0; color: var(--error); font-size: .875rem; }

@@ -750,6 +750,27 @@ async function editorTests() {
     q('[data-g=layer-colors]').click();
     eq('closed with the layer', q('[data-g=replace-from]'), null);
   });
+  await checkAsync('the toolbar has a row for each kind of control', async () => {
+    // The data-g keys of each row, the hint as 'hint'.
+    const rows = () => [...q('.gtools').children].map(row =>
+      [...row.querySelectorAll('[data-g], .ghint')].map(e => e.dataset.g || 'hint'));
+    const ui = { layer: 'colors', mode: 'select' };
+    mount(grid(1, 1, '0'), ui);
+    eq('colors in select', rows(), [
+      ['layer-stitches', 'layer-colors', 'layer-guides', 'undo', 'redo'],
+      ['mode-paint', 'mode-rectangle', 'mode-fill', 'mode-select', 'mirror-v', 'mirror-h', 'flip-lr', 'flip-tb', 'rotate'],
+      ['tool-0', 'tool-1', 'tool-2', 'tool-3', 'replace'],
+      ['hint']
+    ]);
+    q('[data-g=replace]').click();
+    eq('with the replace row', rows().map(r => r[0]), ['layer-stitches', 'mode-paint', 'tool-0', 'replace-from', 'hint']);
+    q('[data-g=mode-paint]').click();
+    eq('no flips in paint', rows()[1], ['mode-paint', 'mode-rectangle', 'mode-fill', 'mode-select', 'mirror-v', 'mirror-h']);
+    q('[data-g=layer-stitches]').click();
+    eq('stitches', rows().map(r => r.length), [5, 13]);
+    q('[data-g=layer-guides]').click();
+    eq('guide lines', rows(), [['layer-stitches', 'layer-colors', 'layer-guides', 'undo', 'redo'], ['hint']]);
+  });
   await checkAsync('a grid of another size starts a new history', async () => {
     const ui = {};
     mount(grid(2, 2, '0000'), ui);

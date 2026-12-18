@@ -607,8 +607,28 @@ function mountGridEditor(box, grid, options) {
       };
       layer.append(b);
     }
-    tools.append(layer, el('span', 'gsep'));
-    if (ui.layer === 'colors') {
+    const action = (label, key, onclick, enabled) => {
+      const b = el('button', 'tbtn', label);
+      b.type = 'button';
+      b.dataset.g = key;
+      b.disabled = !enabled;
+      b.onclick = onclick;
+      b.style.height = '40px';
+      return b;
+    };
+    // A row for each kind of control: the layers with undo and redo; the Colors layer's modes, mirror lines and the
+    // Select actions; the layer's stitches or colors; Replace all when open; and the hint.
+    const row = (...items) => {
+      const r = el('div', 'grow');
+      r.append(...items);
+      tools.append(r);
+      return r;
+    };
+    const history = el('div', 'gend');
+    history.append(action(TG.undo, 'undo', undo, ui.history.canUndo), action(TG.redo, 'redo', redo, ui.history.canRedo));
+    row(layer, history);
+    const colors = ui.layer === 'colors';
+    if (colors) {
       const modes = el('div', 'glayer');
       modes.setAttribute('role', 'group');
       modes.setAttribute('aria-label', TC.mode);
@@ -636,55 +656,40 @@ function mountGridEditor(box, grid, options) {
         b.onclick = () => { ui.mirror[axis] = ui.mirror[axis] == null ? middle : null; renderTools(); };
         mirrors.append(b);
       }
-      tools.append(modes, el('span', 'gsep'), mirrors, el('span', 'gsep'));
+      const r = row(modes, el('span', 'gsep'), mirrors);
+      // Flip and rotate, in Select, for the floating paste or else the selection.
+      if (ui.mode === 'select') {
+        const some = !!(ui.floating || ui.selection);
+        r.append(el('span', 'gsep'),
+          action(TC.flipLeftRight, 'flip-lr', () => transform(b => flipBlock(b, 'leftRight')), some),
+          action(TC.flipTopBottom, 'flip-tb', () => transform(b => flipBlock(b, 'topBottom')), some),
+          action(TC.rotate, 'rotate', () => transform(rotateBlock), some));
+      }
     }
     const pick = value => { ui.tool[ui.layer] = value; renderTools(); };
     if (ui.layer === 'guides') {
-      tools.append(el('span', 'ghint', TG.guideHint));
+      row(el('span', 'ghint', TG.guideHint));
     } else if (ui.layer === 'stitches') {
-      TG.stitchNames.forEach((name, v) =>
-        tools.append(toolButton([stitchIcon(v)], name, ui.tool.stitches === v, () => pick(v), 'tool-' + v)));
+      row(...TG.stitchNames.map((name, v) => toolButton([stitchIcon(v)], name, ui.tool.stitches === v, () => pick(v), 'tool-' + v)));
     } else {
       const g = ui.history.current;
       const shades = PALETTE.concat(g.customColors || []);
-      tools.append(toolButton([swatch(null), el('span', '', TG.noColor)], TG.noColor, ui.tool.colors === 0, () => pick(0), 'tool-0'));
+      const r = row(toolButton([swatch(null), el('span', '', TG.noColor)], TG.noColor, ui.tool.colors === 0, () => pick(0), 'tool-0'));
       for (let v = 1; v < shades.length; v++) {
         const name = v < GRID_CONST.FIRST_CUSTOM_COLOR ? TG.color(v) : (g.colorNames || [])[v - GRID_CONST.FIRST_CUSTOM_COLOR];
-        tools.append(toolButton([swatch(shades[v]), el('span', '', name)], name, ui.tool.colors === v, () => pick(v), 'tool-' + v));
+        r.append(toolButton([swatch(shades[v]), el('span', '', name)], name, ui.tool.colors === v, () => pick(v), 'tool-' + v));
       }
       // A color that is gone after an undo is no tool any more.
       if (ui.tool.colors >= shades.length) ui.tool.colors = 1;
-      tools.append(el('span', 'ghint', ui.mode === 'select' ? TC.selectHint : TC.hint));
-    }
-    tools.append(el('span', 'gsep'));
-    const action = (label, key, onclick, enabled) => {
-      const b = el('button', 'tbtn', label);
-      b.type = 'button';
-      b.dataset.g = key;
-      b.disabled = !enabled;
-      b.onclick = onclick;
-      b.style.height = '40px';
-      return b;
-    };
-    // Flip and rotate, in Select, for the floating paste or else the selection.
-    if (ui.layer === 'colors' && ui.mode === 'select') {
-      const some = !!(ui.floating || ui.selection);
-      tools.append(
-        action(TC.flipLeftRight, 'flip-lr', () => transform(b => flipBlock(b, 'leftRight')), some),
-        action(TC.flipTopBottom, 'flip-tb', () => transform(b => flipBlock(b, 'topBottom')), some),
-        action(TC.rotate, 'rotate', () => transform(rotateBlock), some),
-        el('span', 'gsep'));
-    }
-    if (ui.layer === 'colors') {
-      tools.append(action(TC.replace, 'replace', () => {
+      r.append(el('span', 'gsep'), action(TC.replace, 'replace', () => {
         ui.replace = ui.replace ? null : { from: ui.tool.colors, to: 0 };
         renderTools();
         const from = tools.querySelector('[data-g=replace-from]');
         if (from) from.focus();
-      }, true), el('span', 'gsep'));
+      }, true));
+      if (ui.replace) tools.append(replaceRow());
+      row(el('span', 'ghint', ui.mode === 'select' ? TC.selectHint : TC.hint));
     }
-    tools.append(action(TG.undo, 'undo', undo, ui.history.canUndo), action(TG.redo, 'redo', redo, ui.history.canRedo));
-    if (ui.layer === 'colors' && ui.replace) tools.append(replaceRow());
     if (focused) {
       const again = tools.querySelector('[data-g="' + focused + '"]');
       if (again && !again.disabled) again.focus();
