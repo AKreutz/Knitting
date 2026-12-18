@@ -90,6 +90,30 @@
   .count { font: 600 1.25rem/1.4 var(--serif); }
   .btns { display: flex; gap: 8px; margin-left: auto; }
   .done-all { display: flex; align-items: center; gap: 8px; font: 600 1.25rem/1.4 var(--serif); }
+  .panel .tofocus { flex: none; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; font-size: .9375rem;
+                    background: rgba(255,255,255,.2); color: #fff; border: 1px solid rgba(255,255,255,.6); }
+  .panel .tofocus:hover { background: rgba(255,255,255,.3); }
+
+  /* Focus mode: the current step alone, filling the window; its grid takes the room the rest leaves. */
+  body.focus header { display: none; }
+  body.focus main { max-width: none; height: 100vh; display: flex; flex-direction: column; }
+  body.focus #content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .fview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .ftop { display: flex; align-items: flex-start; gap: 12px; }
+  .ftop > div { flex: 1; min-width: 0; }
+  .fproject { font-size: .875rem; color: var(--taupe); }
+  .fview h3 { margin: 0; font: 600 1.5rem/1.3 var(--serif); overflow-wrap: anywhere; }
+  .fview .details { color: var(--taupe); }
+  .fview .empty { padding: 0; text-align: left; }
+  .fclose { flex: none; min-width: 48px; width: 48px; height: 48px; padding: 0; font-size: 1.25rem; border: 1px solid var(--outline); }
+  .fcounts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 32px; }
+  .fview .count { font-size: 1.75rem; }
+  .farea { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .farea .gridwrap { margin: 0; border: 1px solid var(--outline); }
+  .fmiddle { flex: 1; justify-content: center; font-size: 1.75rem; }
+  .fview .btns { margin: 0; justify-content: space-between; }
+  .fview .btns button { height: 72px; min-width: 160px; border-radius: 36px; font-size: 1.5rem; border: 1px solid var(--outline); }
+  .fview .btns button:only-child { margin: 0 auto; }
 
   button { font: 500 1rem var(--serif); min-width: 88px; height: 52px; border: 0; border-radius: 26px; cursor: pointer;
            background: var(--oatmeal-light); color: var(--espresso); transition: transform .1s, opacity .2s; }
@@ -239,7 +263,8 @@ const T = de ? {
   count: 'Anzahl', length: 'Länge',
   round: (n, every) => 'Runde ' + n + ' von ' + every, now: { Increases: 'Jetzt zunehmen', Decreases: 'Jetzt abnehmen' },
   every: 'Abstand', everyValue: n => 'Alle ' + n + ' Runden',
-  rows: 'Reihen', cm: 'cm', markDone: 'Erledigt', undo: 'Zurück', add: 'Hinzufügen', remove: 'Abziehen', decimal: ','
+  rows: 'Reihen', cm: 'cm', markDone: 'Erledigt', undo: 'Zurück', add: 'Hinzufügen', remove: 'Abziehen', decimal: ',',
+  focus: 'Fokus', focusHint: 'Nur den aktuellen Schritt zeigen', closeFocus: 'Fokusmodus beenden'
 } : {
   title: 'In progress', none: 'No projects in progress.', pin: 'Enter the PIN shown on the phone:', offline: 'Cannot reach the phone.',
   current: 'Current step', allDone: 'All steps done', prev: n => 'Previous steps (' + n + ')',
@@ -251,7 +276,8 @@ const T = de ? {
   count: 'Count', length: 'Length',
   round: (n, every) => 'Round ' + n + ' of ' + every, now: { Increases: 'Increase now', Decreases: 'Decrease now' },
   every: 'Interval', everyValue: n => 'Every ' + n + ' rounds',
-  rows: 'rows', cm: 'cm', markDone: 'Done', undo: 'Undo', add: 'Add', remove: 'Subtract', decimal: '.'
+  rows: 'rows', cm: 'cm', markDone: 'Done', undo: 'Undo', add: 'Add', remove: 'Subtract', decimal: '.',
+  focus: 'Focus', focusHint: 'Show only the current step', closeFocus: 'Close focus mode'
 };
 document.title = 'Knitting';
 const $ = id => document.getElementById(id);
@@ -300,6 +326,8 @@ function button(label, aria, disabled, step, delta) {
   b.type = 'button';
   b.setAttribute('aria-label', aria);
   b.disabled = disabled;
+  // For focus mode's keys, which press the button of their direction.
+  b.dataset.delta = delta;
   b.onclick = () => tap(step.id, delta);
   return b;
 }
@@ -421,7 +449,9 @@ const GUIDE_COLOR = '#D7263D', GUIDE_EDGE = '#FBF5EC';
 const CELL = 40;
 const gridGutter = rows => 8 * String(rows).length + 12;
 const gridWidth = (rows, cols) => gridGutter(rows) + cols * CELL;
-function patternGrid(step) {
+// Options for focus mode: fit, a box { width, height } in pixels the grid fills, its cells growing up to 3 times their
+// usual size; mark, to outline the row being knitted.
+function patternGrid(step, { fit, mark } = {}) {
   const rows = step.rows, cols = step.cols, C = CELL, gutter = gridGutter(rows), labelH = 18;
   // Each guide line is [row, col, row, col] of the corners it joins, counted from the top left.
   let guides = step.guides || [];
@@ -430,11 +460,12 @@ function patternGrid(step) {
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
   const width = gridWidth(rows, cols), height = rows * C + labelH;
-  const scale = Math.min(1, (($('content').clientWidth || 560) - 56) / width);
+  const scale = fit ? Math.max(.05, Math.min(3, fit.width / width, fit.height / height))
+    : Math.min(1, (($('content').clientWidth || 560) - 56) / width);
   const cellPx = C * scale;
   const labelStep = cellPx >= 22 ? 1 : cellPx >= 11 ? 5 : 10;
   const svg = svgEl('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-hidden': 'true' });
-  svg.style.maxWidth = width + 'px';
+  if (fit) { svg.style.width = width * scale + 'px'; svg.style.maxWidth = 'none'; } else svg.style.maxWidth = width + 'px';
   // Where the cells are, for the grid editor to find the cell under the pointer.
   svg.dataset.gutter = gutter;
   svg.dataset.cell = C;
@@ -513,7 +544,16 @@ function patternGrid(step) {
   }
   let guideLayer = drawGuides();
   svg.append(guideLayer);
-  const font = 10 / scale;
+  // The row being knitted, over the guide lines: dark with a light edge, so it is not taken for one. Its width is in
+  // screen pixels.
+  if (mark && done < rows) {
+    for (const [stroke, w] of [[GUIDE_EDGE, 7], ['#2B2018', 3.5]]) svg.append(svgEl('rect', {
+      x: gutter, y: (rows - done - 1) * C, width: cols * C, height: C,
+      fill: 'none', stroke, 'stroke-width': w / scale, 'stroke-linejoin': 'round', class: 'mark'
+    }));
+  }
+  // The numbers grow a little with cells larger than usual.
+  const font = 10 * Math.min(1.5, Math.max(1, scale)) / scale;
   const label = (text, x, y, anchor) => {
     const t = svgEl('text', { x, y, 'text-anchor': anchor, 'dominant-baseline': 'central', 'font-size': font, fill: '#6B5A4B' });
     t.textContent = text;
@@ -567,6 +607,11 @@ function currentPanel(step) {
   if (details) heading.append(el('div', 'details', details));
   top.append(heading);
   if (shade) { const ball = yarnBall(shade); ball.title = step.color; top.append(ball); }
+  const focus = el('button', 'tofocus', T.focus);
+  focus.type = 'button';
+  focus.title = T.focusHint;
+  focus.onclick = () => setFocus(true);
+  top.append(focus);
   panel.append(top);
   if (step.type !== 'Special') {
     const bar = el('div', 'bar'), fill = el('i');
@@ -702,6 +747,13 @@ function render(state) {
   content.replaceChildren();
   show('');
   const steps = state.steps || [];
+  document.body.classList.toggle('focus', focusOn);
+  keepAwake(focusOn);
+  if (focusOn) {
+    pageWidth(null);
+    renderFocus(state);
+    return;
+  }
   // Before the grids are drawn, as they size their numbers to the column.
   pageWidth(counterWidth(steps));
   if (!state.project) {
@@ -728,6 +780,109 @@ function render(state) {
   card.append(group('next', T.next(Math.max(0, steps.length - index - 1)), steps.slice(index + 1)));
   content.append(card);
 }
+
+// Focus mode: only the current step, filling the window, counted with the keys too. Kept across reloads.
+let focusOn = false;
+try { focusOn = localStorage.getItem('focus') === '1'; } catch (e) {}
+
+function setFocus(on) {
+  focusOn = on;
+  try { if (on) localStorage.setItem('focus', '1'); else localStorage.removeItem('focus'); } catch (e) {}
+  if (last) render(JSON.parse(last));
+  window.scrollTo(0, 0);
+}
+
+function renderFocus(state) {
+  const steps = state.steps || [];
+  const box = el('section', 'fview');
+  const top = el('div', 'ftop'), heading = el('div');
+  const close = el('button', 'fclose', '✕');
+  close.type = 'button';
+  close.setAttribute('aria-label', T.closeFocus);
+  close.title = T.closeFocus + ' (Esc)';
+  close.onclick = () => setFocus(false);
+  top.append(heading, close);
+  box.append(top);
+  $('content').append(box);
+  if (!state.project) {
+    heading.append(el('p', 'empty', T.none));
+    return;
+  }
+  heading.append(el('div', 'fproject', [state.project, state.part].filter(Boolean).join(' · ')));
+  const allDone = steps.length > 0 && steps.every(s => s.done);
+  if (!steps.length || allDone) {
+    if (allDone) box.append(el('div', 'done-all fmiddle', '✓ ' + T.allDone));
+    return;
+  }
+  const step = steps[Math.max(0, steps.findIndex(s => s.current))];
+  heading.append(el('h3', '', step.name + ' · ' + T.types[step.type]));
+  const details = detailLine(step, true);
+  if (details) heading.append(el('div', 'details', details));
+
+  // The counts over the grid, or in the middle of the window without one. A special step has only its button.
+  const counts = el('div', 'fcounts');
+  if (step.type !== 'Special') counts.append(el('span', 'count', countText(step)));
+  if (isPattern(step)) counts.append(el('span', 'count', step.row + ' / ' + step.rows + ' ' + T.rows));
+  else if (step.every) {
+    const due = step.prog < step.max && step.round === step.every - 1;
+    counts.append(el('span', 'count', T.round(step.round + 1, step.every) + (due ? ' · ' + T.now[step.type] : '')));
+  }
+  const hasGrid = isPattern(step) && step.cols && step.rows;
+  const area = el('div', 'farea');
+  if (hasGrid) box.append(counts, area); else { area.append(counts); box.append(area); }
+  box.append(buttons(step));
+  if (hasGrid) {
+    // Sized to the space left once the rest is laid out, less the grid box's padding and its color dots.
+    area.append(patternGrid(step, { fit: { width: area.clientWidth - 20, height: area.clientHeight - 44 }, mark: true }));
+  }
+}
+
+// Keeps the screen on in focus mode. Browsers offer this only to https and localhost pages, so on the phone's plain
+// http address it does nothing, unless Chrome is told to treat that address as secure.
+let wakeLock = null, wakeWanted = false, wakeAsking = false;
+async function keepAwake(on) {
+  wakeWanted = on;
+  if (!on) {
+    if (wakeLock) { const held = wakeLock; wakeLock = null; held.release().catch(() => {}); }
+    return;
+  }
+  if (wakeLock || wakeAsking || !navigator.wakeLock || document.hidden) return;
+  wakeAsking = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    // Focus mode may have closed while the browser was asked.
+    if (!wakeWanted) lock.release().catch(() => {});
+    else { wakeLock = lock; lock.onrelease = () => { if (wakeLock === lock) wakeLock = null; }; }
+  } catch (e) {
+  } finally {
+    wakeAsking = false;
+  }
+}
+// The browser lets go of the screen when the page is hidden; take it again when it comes back.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && wakeWanted) keepAwake(true); });
+
+// Space or → counts one up, ← one down, Esc closes focus mode. Holding a key counts once.
+document.addEventListener('keydown', e => {
+  if (!focusOn || view !== 'counter' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.target.closest && e.target.closest('input, textarea, select')) return;
+  if (e.key === 'Escape') { setFocus(false); return; }
+  const delta = e.key === ' ' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!delta) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const b = document.querySelector('.fview .btns button[data-delta="' + delta + '"]');
+  if (b && !b.disabled) b.click();
+});
+// A focused button would also take a released Space as a click.
+document.addEventListener('keyup', e => { if (focusOn && view === 'counter' && e.key === ' ') e.preventDefault(); });
+
+// The grid follows the window's size.
+let resizeFrame = 0;
+window.addEventListener('resize', () => {
+  if (!focusOn || view !== 'counter' || !last) return;
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => render(JSON.parse(last)));
+});
 
 // A poll is skipped while another request is in flight, but a tap always goes through so it is never lost.
 async function refresh(path, options) {

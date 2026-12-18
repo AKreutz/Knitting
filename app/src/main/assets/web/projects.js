@@ -278,8 +278,10 @@ const painted = g => !!g && contentCount(g) > 0;
 function leaveEditor() {
   ed = null;
   document.body.classList.remove('editing');
-  // The counter page widens its column again when it draws its grids.
+  // The counter page widens its column again when it draws its grids, and brings back focus mode if it is on.
   pageWidth(null);
+  document.body.classList.remove('focus');
+  keepAwake(false);
 }
 
 // Entry point for the editor: id is a project's id, or null for a new project.
