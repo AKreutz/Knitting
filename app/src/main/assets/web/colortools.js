@@ -181,6 +181,14 @@ function transformSelection(grid, box, fn) {
   };
 }
 
+// The grid with every cell of color from changed to color to, in the box, or in the whole grid when box is null. Not
+// mirrored: it reaches every such cell anyway.
+function replaceColor(grid, from, to, box) {
+  if (from === to) return grid;
+  const cells = box ? boxCells(...boxCorners(box)) : boxCells([0, 0], [grid.rows - 1, grid.cols - 1]);
+  return paintCells(grid, 'colors', cells.filter(cell => colorAt(grid, cell) === from), to);
+}
+
 // What copying the grid's box keeps: the block, with the names and shades of the grid's added colors.
 const clipOf = (grid, box) =>
   ({ block: cutBlock(grid, box), names: (grid.colorNames || []).slice(), shades: (grid.customColors || []).slice() });
@@ -311,6 +319,8 @@ const TC = document.documentElement.lang === 'de' ? {
   mode: 'Werkzeug', modes: { paint: 'Malen', rectangle: 'Rechteck', fill: 'Füllen', select: 'Auswählen' },
   selectHint: 'Ziehen wählt aus, die Auswahl ziehen verschiebt sie. Strg+C, Strg+X, Strg+V, Entf; Esc hebt sie auf.',
   flipLeftRight: 'Kippen ⟷', flipTopBottom: 'Kippen ↕', rotate: 'Drehen 90°',
+  replace: 'Alle ersetzen…', replaceFrom: 'Farbe', replaceTo: 'ersetzen durch', replaceGo: 'Ersetzen', cancel: 'Abbrechen',
+  replaceWhere: box => box ? 'in der Auswahl' : 'im ganzen Raster',
   tooManyColors: 'Mit dem Einfügen wären es mehr als ' + GRID_CONST.MAX_CUSTOM_COLORS + ' hinzugefügte Farben.',
   hint: 'Rechtsklick löscht, Alt+Klick übernimmt eine Farbe, Umschalt+Klick zeichnet beim Malen eine Linie.',
   mirror: 'Spiegeln', mirrorV: 'Spiegeln ⟷', mirrorH: 'Spiegeln ↕',
@@ -321,6 +331,8 @@ const TC = document.documentElement.lang === 'de' ? {
   mode: 'Tool', modes: { paint: 'Paint', rectangle: 'Rectangle', fill: 'Fill', select: 'Select' },
   selectHint: 'Drag to select, drag the selection to move it. Ctrl+C, Ctrl+X, Ctrl+V, Delete; Esc drops it.',
   flipLeftRight: 'Flip ⟷', flipTopBottom: 'Flip ↕', rotate: 'Rotate 90°',
+  replace: 'Replace all…', replaceFrom: 'Color', replaceTo: 'replace with', replaceGo: 'Replace', cancel: 'Cancel',
+  replaceWhere: box => box ? 'in the selection' : 'in the whole grid',
   tooManyColors: 'Pasting would make more than ' + GRID_CONST.MAX_CUSTOM_COLORS + ' added colors.',
   hint: 'Right-click erases, Alt+click picks a color, Shift+click draws a line when painting.',
   mirror: 'Mirror', mirrorV: 'Mirror ⟷', mirrorH: 'Mirror ↕',

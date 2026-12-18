@@ -601,7 +601,7 @@ function mountGridEditor(box, grid, options) {
       b.dataset.g = 'layer-' + name;
       b.onclick = () => {
         // The Colors layer's selection and paste go with it.
-        if (name !== ui.layer) ui.selection = ui.floating = null;
+        if (name !== ui.layer) ui.selection = ui.floating = ui.replace = null;
         ui.layer = name;
         renderTools();
       };
@@ -675,13 +675,57 @@ function mountGridEditor(box, grid, options) {
         action(TC.rotate, 'rotate', () => transform(rotateBlock), some),
         el('span', 'gsep'));
     }
+    if (ui.layer === 'colors') {
+      tools.append(action(TC.replace, 'replace', () => {
+        ui.replace = ui.replace ? null : { from: ui.tool.colors, to: 0 };
+        renderTools();
+        const from = tools.querySelector('[data-g=replace-from]');
+        if (from) from.focus();
+      }, true), el('span', 'gsep'));
+    }
     tools.append(action(TG.undo, 'undo', undo, ui.history.canUndo), action(TG.redo, 'redo', redo, ui.history.canRedo));
+    if (ui.layer === 'colors' && ui.replace) tools.append(replaceRow());
     if (focused) {
       const again = tools.querySelector('[data-g="' + focused + '"]');
       if (again && !again.disabled) again.focus();
     }
     // A layer, a mode or a mirror toggle may have changed what shows over the cells.
     showOverlay();
+  }
+
+  // Replace all: every cell of one color gets another, in the selection or else the whole grid, as one undo step.
+  function replaceRow() {
+    const g = ui.history.current, r = ui.replace, row = el('div', 'greplace');
+    const names = [TG.noColor, TG.color(1), TG.color(2), TG.color(3)].concat(g.colorNames || []);
+    // A color that is gone after an undo is no choice any more.
+    if (r.from >= names.length) r.from = 0;
+    if (r.to >= names.length) r.to = 0;
+    const picker = (label, key, value, set) => {
+      const select = el('select');
+      select.setAttribute('aria-label', label);
+      select.dataset.g = key;
+      names.forEach((name, v) => select.append(new Option(name, String(v))));
+      select.value = String(value);
+      select.onchange = () => set(Number(select.value));
+      return select;
+    };
+    const go = el('button', 'tbtn', TC.replaceGo);
+    go.type = 'button';
+    go.dataset.g = 'replace-go';
+    go.onclick = () => {
+      const g = replaceColor(ui.history.current, r.from, r.to, ui.selection);
+      ui.replace = null;
+      commit(g);
+      renderTools();
+    };
+    const cancel = el('button', 'tbtn', TC.cancel);
+    cancel.type = 'button';
+    cancel.dataset.g = 'replace-cancel';
+    cancel.onclick = () => { ui.replace = null; renderTools(); };
+    row.append(el('span', '', TC.replaceFrom), picker(TC.replaceFrom, 'replace-from', r.from, v => { r.from = v; }),
+      el('span', '', TC.replaceTo), picker(TC.replaceTo, 'replace-to', r.to, v => { r.to = v; }),
+      el('span', 'ghint', TC.replaceWhere(ui.selection)), go, cancel);
+    return row;
   }
 
   function renderActions() {
