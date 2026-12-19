@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedPart
@@ -160,12 +162,14 @@ internal fun InProgressProjectCard(
             CollapsibleSteps(
                 titleRes = R.string.previous_steps,
                 steps = previous,
+                colors = tracking.colors,
                 stateKey = "$partKey-previous",
                 onCountStep = onCountStep,
             )
             if (steps.isNotEmpty()) {
                 CurrentStepPanel(
                     currentStep = current,
+                    colors = tracking.colors,
                     doneText = stringResource(
                         if (doneCount < countable.size) R.string.part_steps_done else R.string.all_steps_done,
                     ),
@@ -177,6 +181,7 @@ internal fun InProgressProjectCard(
             CollapsibleSteps(
                 titleRes = R.string.next_steps,
                 steps = next,
+                colors = tracking.colors,
                 stateKey = "$partKey-next",
                 onCountStep = onCountStep,
             )
@@ -234,6 +239,7 @@ private fun PartChips(
 @Composable
 private fun CurrentStepPanel(
     currentStep: TrackedStep?,
+    colors: List<ProjectColor>,
     doneText: String,
     onCountStep: ((TrackedStep, Int) -> Unit)?,
     onPatternRowStep: ((TrackedStep, Int) -> Unit)?,
@@ -280,10 +286,10 @@ private fun CurrentStepPanel(
             }
             val tracked = shown
             val step = tracked.step
-            // A known yarn color is shown as a yarn ball beside the heading, any other is written in the details.
-            val shade = step.color?.let { yarnColorOrNull(it) }
+            // Known yarn colors are shown as yarn balls beside the heading; if any is unknown, they are written in the details.
+            val yarns = remember(step.colorIds, colors) { colors.yarns(step.colorIds) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // The ball is centered across both lines of the heading: the label and the step's name.
+                // The balls are centered across both lines of the heading: the label and the step's name.
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.current_step).uppercase(),
@@ -294,21 +300,18 @@ private fun CurrentStepPanel(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                if (step.color != null && shade != null) {
-                    // The card's own cream behind the ball, so its outline and needles stand out from the panel's colors.
-                    YarnBall(
-                        shade,
-                        description = step.color,
-                        modifier = Modifier
-                            .padding(start = Spacing.sm)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(10.dp))
-                            .padding(4.dp),
-                    )
-                }
+                // The card's own cream behind each ball, so its outline and needles stand out from the panel's colors.
+                YarnBalls(
+                    yarns,
+                    modifier = Modifier.padding(start = Spacing.sm),
+                    ballModifier = Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(10.dp))
+                        .padding(4.dp),
+                )
             }
             val details = listOfNotNull(
                 step.rowPattern?.let { stringResource(it.labelRes()) },
-                step.details(withColor = shade == null).ifEmpty { null },
+                step.details(colors = yarns.names().takeIf { !yarns.allShown() }).ifEmpty { null },
             ).joinToString(" · ")
             if (details.isNotEmpty()) {
                 Text(text = details, style = MaterialTheme.typography.bodySmall)
@@ -341,7 +344,8 @@ private fun CurrentStepPanel(
                         columns = columns,
                         storedStitches = step.patternStitches,
                         storedColors = step.patternColors,
-                        storedCustomColors = step.patternCustomColors,
+                        storedColorIds = step.patternColorIds,
+                        colors = colors,
                         storedGuides = step.patternGuides,
                         completedRows = tracked.patternRow,
                         modifier = Modifier.padding(top = Spacing.sm),
@@ -500,6 +504,7 @@ private fun ShapingRoundCounter(
 private fun CollapsibleSteps(
     @StringRes titleRes: Int,
     steps: List<TrackedStep>,
+    colors: List<ProjectColor>,
     stateKey: String,
     onCountStep: ((TrackedStep, Int) -> Unit)?,
 ) {
@@ -530,6 +535,7 @@ private fun CollapsibleSteps(
                 StepRow(
                     step = tracked.step,
                     counter = tracked,
+                    colors = colors,
                     onCountStep = onCountStep,
                     modifier = Modifier.padding(top = Spacing.sm),
                 )

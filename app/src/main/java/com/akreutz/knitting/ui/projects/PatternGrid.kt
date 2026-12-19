@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akreutz.knitting.data.GuideLine
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.ui.theme.Spacing
 
 /** How opaque the grid's lines are; they should guide the eye without competing with the cells. */
@@ -69,7 +69,9 @@ internal fun PatternGrid(
     columns: Int,
     storedStitches: String?,
     storedColors: String?,
-    storedCustomColors: String?,
+    storedColorIds: String?,
+    /** The project's colors, which the grid refers to and is painted with. */
+    colors: List<ProjectColor>,
     storedGuides: String?,
     modifier: Modifier = Modifier,
     /** Called with the whole grid after every tap or drag that paints; without it the grid is only shown. */
@@ -78,12 +80,14 @@ internal fun PatternGrid(
 ) {
     val editable = onCellsChange != null
     // Painting edits this local copy so drags stay smooth; it is saved when the gesture ends.
-    var grid by remember(storedStitches, storedColors, storedCustomColors, storedGuides, rows, columns) {
-        mutableStateOf(PaintedGrid.of(rows, columns, storedStitches, storedColors, storedCustomColors, storedGuides))
+    var grid by remember(storedStitches, storedColors, storedColorIds, storedGuides, rows, columns) {
+        mutableStateOf(PaintedGrid.of(rows, columns, storedStitches, storedColors, storedColorIds, storedGuides))
     }
-    // The fixed colors, followed by the ones the user added.
-    val palette = remember(grid.customColors) { PatternPalette + grid.customColors.map { yarnColorOrNull(it) } }
-    var addingColor by rememberSaveable { mutableStateOf(false) }
+    // What each color digit of the cells stands for; the first is none.
+    val gridYarns = remember(grid.colorIds, colors) {
+        grid.colorIds.map { id -> colors.firstOrNull { it.id == id }?.let { YarnColor(it.name, yarnColorOrNull(it.name)) } }
+    }
+    val palette = remember(gridYarns) { listOf(null) + gridYarns.map { it?.shade } }
     var layer by remember { mutableStateOf(GridLayer.Stitches) }
     var selectedTool by remember { mutableStateOf<GridTool>(GridTool.Pan) }
     var availableWidthPx by remember { mutableIntStateOf(0) }
@@ -260,11 +264,9 @@ internal fun PatternGrid(
             }
         }
         if (editable) {
-            val usedColors = remember(grid.colors, palette) {
-                palette.withIndex().mapNotNull { (index, color) ->
-                    color?.takeIf { index > 0 && index.digitToChar(PaintedGrid.CELL_RADIX) in grid.colors }
-                        ?.let { IndexedValue(index, it) }
-                }
+            val usedColors = remember(grid.colors, gridYarns) {
+                gridYarns.filterIndexed { index, _ -> (index + 1).digitToChar(PaintedGrid.CELL_RADIX) in grid.colors }
+                    .filterNotNull()
             }
             GridEditBar(
                 editing = !saved,
@@ -279,37 +281,16 @@ internal fun PatternGrid(
                 panSelected = selectedTool == GridTool.Pan,
                 onPanSelect = { selectedTool = GridTool.Pan },
                 usedColors = usedColors,
-                customColors = grid.customColors,
             )
             AnimatedVisibility(visible = !saved) {
                 LayerTools(
                     layer = layer,
                     selectedTool = selectedTool,
                     onToolSelect = { selectedTool = it },
-                    palette = palette,
-                    customColors = grid.customColors,
-                    onAddColor = { addingColor = true },
+                    colors = colors,
                 )
             }
         }
-    }
-
-    if (addingColor) {
-        AddColorDialog(
-            onDismiss = { addingColor = false },
-            onAdd = { name, color ->
-                addingColor = false
-                // A shade the grid already has is only selected, whatever name it was entered with.
-                val existing = palette.indexOf(color)
-                if (existing >= 0) {
-                    selectedTool = GridTool.Paint(existing)
-                } else {
-                    selectedTool = GridTool.Paint(palette.size)
-                    grid = grid.copy(customColors = grid.customColors + name)
-                    onCellsChange?.invoke(grid)
-                }
-            },
-        )
     }
 }
 
@@ -326,7 +307,7 @@ private fun PaintedGrid.painted(row: Int, column: Int, tool: GridTool): PaintedG
     return when (tool) {
         GridTool.Pan, GridTool.Guide -> this
         is GridTool.Stitch -> copy(stitches = stitches.painted(tool.value))
-        is GridTool.Paint -> copy(colors = colors.painted(tool.color))
+        is GridTool.Paint -> withCellColor(index, tool.colorId)
     }
 }
 

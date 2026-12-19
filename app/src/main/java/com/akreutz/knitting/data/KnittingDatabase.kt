@@ -1,6 +1,7 @@
 package com.akreutz.knitting.data
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -8,7 +9,7 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class], version = 27, exportSchema = true)
+@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class, ProjectColor::class], version = 28, exportSchema = true)
 abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
@@ -148,6 +149,10 @@ abstract class KnittingDatabase : RoomDatabase() {
             }
         }
 
+        /** The language the app is shown in: the one picked in the app, or else the phone's. */
+        private fun appLanguage(context: Context): String? =
+            (AppCompatDelegate.getApplicationLocales()[0] ?: context.resources.configuration.locales[0])?.language
+
         /** Opens the database; [DataContainer] holds the one the app uses. */
         internal fun build(context: Context): KnittingDatabase =
             Room.databaseBuilder(
@@ -159,7 +164,7 @@ abstract class KnittingDatabase : RoomDatabase() {
                 .fallbackToDestructiveMigrationFrom(true, *IntArray(18) { it + 1 })
                 .addMigrations(
                     MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
-                    MIGRATION_25_26, MIGRATION_26_27,
+                    MIGRATION_25_26, MIGRATION_26_27, ColorMigration(german = appLanguage(context) == "de"),
                 )
                 // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
                 .setJournalMode(JournalMode.TRUNCATE)

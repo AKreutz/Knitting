@@ -5,11 +5,13 @@ import com.akreutz.knitting.data.MAX_PART_COUNT
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectContents
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepInput
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.parseColorIds
 import com.akreutz.knitting.ui.projects.yarnColorOrNull
 import org.json.JSONArray
 import org.json.JSONException
@@ -22,6 +24,8 @@ data class ProjectSave(
     val name: String,
     val description: String,
     val parts: List<SavePart>,
+    /** The project's colors in order, added ones with negative ids; null when the body has none, which keeps them. */
+    val colors: List<ProjectColor>? = null,
 )
 
 data class SavePart(val id: Long?, val name: String, val count: Int, val steps: List<SaveStep>)
@@ -34,8 +38,9 @@ data class SaveStep(val id: Long?, val input: StepInput, val grid: PaintedGrid?)
 
 /**
  * The JSON of projects for the browser page. Null fields are left out when writing and read as null.
- * See the project form's page for the shapes: a list `{"projects": [...]}`, a project with its parts and steps, and a
- * pattern step's `"grid"` with `rows`, `cols`, `stitches`, `colors`, `colorNames`, `customColors` and `guides`, the guide lines as `[row, column, row, column]` of their two
+ * See the project form's page for the shapes: a list `{"projects": [...]}`, a project with its
+ * `"colors"` (`[{"id", "name", "role", "shade"}]`), parts and steps, which have `"colorIds"`, and a
+ * pattern step's `"grid"` with `rows`, `cols`, `stitches`, `colors`, `colorIds` (the project's colors the digits count from 1) and `guides`, the guide lines as `[row, column, row, column]` of their two
  * corners.
  */
 object ProjectProtocol {
@@ -67,11 +72,17 @@ object ProjectProtocol {
                 JSONObject().put("id", part.id).put("name", part.name).put("count", part.count).put("steps", steps),
             )
         }
+        val colors = JSONArray()
+        contents.colors.forEach { color ->
+            val shade = yarnColorOrNull(color.name)?.let { WebProtocol.hex(it) } ?: JSONObject.NULL
+            colors.put(JSONObject().put("id", color.id).put("name", color.name).put("role", color.role ?: JSONObject.NULL).put("shade", shade))
+        }
         return JSONObject()
             .put("id", project.id)
             .put("revision", revision)
             .put("name", project.name)
             .put("description", project.description ?: "")
+            .put("colors", colors)
             .put("parts", parts)
             .toString()
     }
@@ -81,7 +92,7 @@ object ProjectProtocol {
         fun put(key: String, value: Any?) {
             if (value != null) json.put(key, value)
         }
-        put("color", step.color)
+        json.put("colorIds", JSONArray(parseColorIds(step.colorIds)))
         put("targetRows", step.targetRows)
         put("stitchCount", step.stitchCount)
         put("method", step.method)
@@ -100,10 +111,8 @@ object ProjectProtocol {
         val columns = step.patternColumns
         if (step.type == StepType.Pattern && rows != null && columns != null) {
             val grid = PaintedGrid.of(
-                rows, columns, step.patternStitches, step.patternColors, step.patternCustomColors, step.patternGuides,
+                rows, columns, step.patternStitches, step.patternColors, step.patternColorIds, step.patternGuides,
             )
-            val shades = JSONArray()
-            grid.customColors.forEach { shades.put(yarnColorOrNull(it)?.let { c -> WebProtocol.hex(c) } ?: JSONObject.NULL) }
             json.put(
                 "grid",
                 JSONObject()
@@ -111,8 +120,7 @@ object ProjectProtocol {
                     .put("cols", columns)
                     .put("stitches", grid.stitches)
                     .put("colors", grid.colors)
-                    .put("colorNames", JSONArray(grid.customColors))
-                    .put("customColors", shades)
+                    .put("colorIds", JSONArray(grid.colorIds))
                     .put("guides", encodeGuides(grid.guides)),
             )
         }
@@ -136,6 +144,13 @@ object ProjectProtocol {
             name = json.getString("name"),
             description = json.string("description").orEmpty(),
             parts = List(parts.length()) { parsePart(parts.getJSONObject(it)) ?: return null },
+            colors = json.optJSONArray("colors")?.let { colors ->
+                List(colors.length()) { i ->
+                    val color = colors.getJSONObject(i)
+                    val role = color.string("role")?.trim()?.ifEmpty { null }
+                    ProjectColor(id = color.getLong("id"), name = color.getString("name"), role = role)
+                }
+            },
         )
     } catch (_: JSONException) {
         null
@@ -161,7 +176,7 @@ object ProjectProtocol {
         val input = StepInput(
             name = json.getString("name"),
             type = type,
-            color = json.string("color"),
+            colorIds = json.longs("colorIds"),
             targetRows = json.int("targetRows"),
             stitchCount = json.int("stitchCount"),
             method = json.string("method"),
@@ -188,14 +203,13 @@ object ProjectProtocol {
         val columns = json.getInt("cols")
         val stitches = json.getString("stitches")
         val colors = json.getString("colors")
-        val names = json.optJSONArray("colorNames")
         val guides = json.optJSONArray("guides")
         return PaintedGrid(
             rows,
             columns,
             stitches,
             colors,
-            List(names?.length() ?: 0) { names!!.getString(it) },
+            json.longs("colorIds"),
             List(guides?.length() ?: 0) { i ->
                 val line = guides!!.getJSONArray(i)
                 if (line.length() != 4) throw JSONException("A guide line has four numbers")
@@ -207,6 +221,10 @@ object ProjectProtocol {
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)
 
     private fun JSONObject.int(key: String): Int? = if (isNull(key)) null else getInt(key)
+
+    /** The numbers of the array [key], none when it is missing. */
+    private fun JSONObject.longs(key: String): List<Long> =
+        optJSONArray(key)?.let { array -> List(array.length()) { array.getLong(it) } }.orEmpty()
 
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
 }

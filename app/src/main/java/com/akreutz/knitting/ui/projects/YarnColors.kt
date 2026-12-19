@@ -1,7 +1,10 @@
 package com.akreutz.knitting.ui.projects
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -16,12 +19,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.akreutz.knitting.R
-import java.util.Locale
+import com.akreutz.knitting.data.ProjectColor
+import com.akreutz.knitting.data.colorNameKey
+import com.akreutz.knitting.data.parseColorIds
+import com.akreutz.knitting.ui.theme.Spacing
 
 /**
  * Common yarn color names, in English and German, by lower-case name. The shades are muted and
- * warm to sit with the app's wool palette (terracotta, sage, cream); the red, yellow and green
- * are the ones of the pattern grid's colors.
+ * warm to sit with the app's wool palette (terracotta, sage, cream).
  */
 private val YarnColors: Map<String, Color> = buildMap {
     fun add(argb: Long, vararg names: String) = names.forEach { put(it, Color(argb)) }
@@ -61,7 +66,41 @@ internal fun yarnColorNames(): Map<String, Color> = YarnColors
 
 /** The shade for a yarn color the user typed, or null when it is not a name this app knows. */
 internal fun yarnColorOrNull(name: String): Color? =
-    YarnColors[name.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")]
+    YarnColors[colorNameKey(name)]
+
+/** A yarn color to show; [shade] is null when the app does not know its name. */
+internal data class YarnColor(val name: String, val shade: Color?)
+
+/** The ones of these colors of a project that are in [ids], as a step stores them, in the project's order. */
+internal fun List<ProjectColor>.yarns(ids: String?): List<YarnColor> {
+    val picked = parseColorIds(ids)
+    return filter { it.id in picked }.map { YarnColor(it.name, yarnColorOrNull(it.name)) }
+}
+
+/** The names of these colors in one line, or null when there are none. */
+internal fun List<YarnColor>.names(): String? = joinToString(" / ") { it.name }.ifEmpty { null }
+
+/** Whether yarn balls show all of these colors, so that their text need not be written out. */
+internal fun List<YarnColor>.allShown(): Boolean = isNotEmpty() && all { it.shade != null }
+
+private const val MAX_BALLS_PER_LINE = 3
+
+/** A yarn ball for each of [yarns] with a known shade, wrapping onto further lines when there are many. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun YarnBalls(yarns: List<YarnColor>, modifier: Modifier = Modifier, ballModifier: Modifier = Modifier) {
+    if (yarns.none { it.shade != null }) return
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        maxItemsInEachRow = MAX_BALLS_PER_LINE,
+    ) {
+        yarns.forEach { yarn ->
+            if (yarn.shade != null) YarnBall(yarn.shade, description = yarn.name, modifier = ballModifier)
+        }
+    }
+}
 
 /** Colors darker than this get light strands, since darker strands would hardly show on them. */
 private const val DARK_YARN_LUMINANCE = 0.2f

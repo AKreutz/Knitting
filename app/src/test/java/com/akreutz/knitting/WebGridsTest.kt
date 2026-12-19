@@ -36,7 +36,6 @@ class WebGridsTest {
         assertEquals(2, grid.getInt("cols"))
         assertEquals(expected.stitches, grid.getString("stitches"))
         assertEquals(expected.colors, grid.getString("colors"))
-        assertEquals(0, grid.getJSONArray("colorNames").length())
     }
 
     @Test

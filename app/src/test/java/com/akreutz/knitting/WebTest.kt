@@ -2,6 +2,7 @@ package com.akreutz.knitting
 
 import com.akreutz.knitting.data.ActiveProject
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.Step
@@ -59,23 +60,25 @@ class WebTest {
 
     @Test
     fun encodesGridColorAndDetails() {
+        val colors = listOf("Navy", "Sunrise", "Red", "Glitter", "Forest green").mapIndexed { i, name -> ProjectColor(id = i + 1L, name = name, role = "Role $i") }
         val step = TrackedStep(
             Step(
                 id = 7, projectId = 1, name = "Cables", type = StepType.Pattern,
-                patternRows = 2, patternColumns = 2, patternStitches = "0123", patternColors = "3254", patternCustomColors = "Navy\nSunrise",
-                patternRepeats = 2, color = "Forest green",
+                patternRows = 2, patternColumns = 2, patternStitches = "0123", patternColors = "3254", patternColorIds = "5,1,2,4,3",
+                patternRepeats = 2, colorIds = "5",
             ),
         )
         val cast = TrackedStep(
             Step(
                 id = 8, projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 20, method = "Long-tail",
-                needleSize = "4.0 mm", color = "Sunrise", rowPattern = RowPattern.Ribbing1x1,
+                needleSize = "4.0 mm", colorIds = "1,2", rowPattern = RowPattern.Ribbing1x1,
             ),
         )
-        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(step, cast))))
-        assertTrue(json.contains(""""row":0,"rows":2,"cols":2,"stitches":"0123","colors":"3254","customColors":["#2c3e57",null],"color":"Forest green","shade":"#3f5a3a""""))
-        assertTrue(json.contains(""""color":"Sunrise","rowPattern":"Ribbing1x1","details":[{"k":"method","v":"Long-tail"},{"k":"needle","v":"4.0 mm"}]"""))
-        assertFalse(json.substringAfter(""""id":8""").contains("shade"))
+        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(step, cast), colors)))
+        assertTrue(json.contains(""""row":0,"rows":2,"cols":2,"stitches":"0123","colors":"3254","customColors":["#3f5a3a","#2c3e57",null,null,"#b5493b"],"color":"Forest green","yarns":[{"name":"Forest green","shade":"#3f5a3a"}]"""))
+        assertTrue(json.contains(""""color":"Navy / Sunrise","yarns":[{"name":"Navy","shade":"#2c3e57"},{"name":"Sunrise","shade":null}],"rowPattern":"Ribbing1x1","details":[{"k":"method","v":"Long-tail"},{"k":"needle","v":"4.0 mm"}]"""))
+        // The roles don't matter any more while knitting.
+        assertFalse(json.contains("Role"))
     }
 
     @Test

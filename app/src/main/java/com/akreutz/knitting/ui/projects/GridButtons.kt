@@ -32,7 +32,8 @@ import com.akreutz.knitting.ui.theme.Spacing
 import java.io.IOException
 
 /**
- * A button that lets the user pick a text file holding a grid (see [parseGridLines]) and hands the parsed grid to [onImport]. A file that can't be read or isn't a valid grid shows a message instead.
+ * A button that lets the user pick a text file holding a grid (see [parseGridLines]) and hands the parsed grid to [onImport], its colors
+ * still the numbers of the file. A file that can't be read or isn't a valid grid shows a message instead.
  */
 @Composable
 internal fun ImportGridButton(

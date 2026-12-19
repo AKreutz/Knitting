@@ -3,17 +3,18 @@ package com.akreutz.knitting
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectContents
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
-import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.toStepInput
 import com.akreutz.knitting.web.ProjectProtocol
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,22 +56,26 @@ class ProjectProtocolTest {
         )
         val steps = listOf(
             Step(id = 5, projectId = 7, partId = 3, name = "Cast on", type = StepType.CastOn, stitchCount = 40,
-                method = "Long-tail", needleSize = "4 mm", color = "Navy", position = 0),
+                method = "Long-tail", needleSize = "4 mm", colorIds = "21,22", position = 0),
             Step(id = 6, projectId = 7, partId = 3, name = "Rib", type = StepType.PlainRows, rowPattern = RowPattern.Ribbing2x2,
                 trackInCm = true, targetMm = 25, position = 1),
             Step(id = 7, projectId = 7, partId = 3, name = "Widen", type = StepType.Increases, shapingCount = 8,
                 pattern = "every 6th row", shapingInterval = 6, position = 2),
             Step(id = 8, projectId = 7, partId = 4, name = "Motif", type = StepType.Pattern, patternRows = 2,
-                patternColumns = 3, patternRepeats = 4, patternStitches = "010000", patternColors = "004000",
-                patternCustomColors = "Navy", position = 3),
+                patternColumns = 3, patternRepeats = 4, patternStitches = "010000", patternColors = "001000",
+                patternColorIds = "21", position = 3),
         )
-        return ProjectContents(project, parts, steps)
+        val colors = listOf(
+            ProjectColor(id = 21, projectId = 7, name = "Navy", role = "Background"),
+            ProjectColor(id = 22, projectId = 7, name = "Glitter", position = 1),
+        )
+        return ProjectContents(project, parts, steps, colors)
     }
 
     @Test
     fun encodesAProjectAndParsesItBack() {
         val contents = sampleContents()
-        val revision = projectRevision(contents.project, contents.parts, contents.steps)
+        val revision = contents.revision
         val json = ProjectProtocol.encode(contents, revision)
         val save = ProjectProtocol.parseSave(json)!!
         assertEquals(7L, save.id)
@@ -84,15 +89,20 @@ class ProjectProtocolTest {
         assertEquals(listOf(5L, 6L, 7L, 8L), saved.map { it.id })
         assertEquals(contents.steps.map { it.toStepInput() }, saved.map { it.input })
         // The grid of an existing step is read back too, as the browser sends it after painting.
-        assertEquals(PaintedGrid(2, 3, "010000", "004000", listOf("Navy")), saved[3].grid)
+        assertEquals(PaintedGrid(2, 3, "010000", "001000", listOf(21)), saved[3].grid)
+        assertEquals(listOf(21L to "Navy", 22L to "Glitter"), save.colors?.map { it.id to it.name })
+        assertEquals(listOf("Background", null), save.colors?.map { it.role })
+
+        val colors = JSONObject(json).getJSONArray("colors")
+        assertEquals("#2c3e57", colors.getJSONObject(0).getString("shade"))
+        assertTrue(colors.getJSONObject(1).isNull("shade"))
 
         val grid = JSONObject(json).getJSONArray("parts").getJSONObject(1).getJSONArray("steps").getJSONObject(0)
             .getJSONObject("grid")
         assertEquals(2, grid.getInt("rows"))
         assertEquals(3, grid.getInt("cols"))
         assertEquals("010000", grid.getString("stitches"))
-        assertEquals("Navy", grid.getJSONArray("colorNames").getString(0))
-        assertEquals(true, grid.getJSONArray("customColors").isNull(0) || grid.getJSONArray("customColors").getString(0).startsWith("#"))
+        assertEquals(21L, grid.getJSONArray("colorIds").getLong(0))
     }
 
     @Test
@@ -100,10 +110,10 @@ class ProjectProtocolTest {
         val body = """{"id":3,"revision":"r","name":"P","description":"","parts":[
             {"id":4,"name":"","count":1,"steps":[
             {"id":5,"name":"Cable","type":"Pattern","patternRows":1,"patternColumns":2,"patternRepeats":1,"trackInCm":false,
-             "grid":{"rows":1,"cols":2,"stitches":"2D","colors":"40","colorNames":["Navy"]}}]}]}"""
+             "grid":{"rows":1,"cols":2,"stitches":"2D","colors":"10","colorIds":[21]}}]}]}"""
         val step = ProjectProtocol.parseSave(body)!!.parts.single().steps.single()
         assertEquals(5L, step.id)
-        assertEquals(PaintedGrid(1, 2, "2D", "40", listOf("Navy")), step.grid)
+        assertEquals(PaintedGrid(1, 2, "2D", "10", listOf(21)), step.grid)
     }
 
     @Test
@@ -111,13 +121,15 @@ class ProjectProtocolTest {
         val body = """{"id":null,"revision":null,"name":"Copy","description":"","parts":[
             {"id":null,"name":"","count":1,"steps":[
             {"id":null,"name":"Motif","type":"Pattern","patternRows":2,"patternColumns":3,"patternRepeats":4,"trackInCm":false,
-             "grid":{"rows":2,"cols":3,"stitches":"010000","colors":"004000","colorNames":["Navy"]}}]}]}"""
+             "grid":{"rows":2,"cols":3,"stitches":"010000","colors":"001000","colorIds":[-1]}}]}]}"""
         val save = ProjectProtocol.parseSave(body)!!
         assertNull(save.id)
         assertNull(save.revision)
         val step = save.parts.single().steps.single()
         assertNull(step.id)
-        assertEquals(PaintedGrid(2, 3, "010000", "004000", listOf("Navy")), step.grid)
+        assertEquals(PaintedGrid(2, 3, "010000", "001000", listOf(-1)), step.grid)
+        // A body without colors keeps the project's.
+        assertNull(save.colors)
         assertEquals(4, step.input.patternRepeats)
     }
 

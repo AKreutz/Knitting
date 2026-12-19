@@ -7,9 +7,11 @@ import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.KnittingDatabase
 import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.NewStep
+import com.akreutz.knitting.data.MAX_PROJECT_COLORS
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
@@ -19,7 +21,9 @@ import com.akreutz.knitting.data.Tap
 import com.akreutz.knitting.data.contents
 import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.paintedGrid
+import com.akreutz.knitting.data.storeColorIds
 import com.akreutz.knitting.data.toNewStep
+import com.akreutz.knitting.data.usedColorIds
 import java.io.ByteArrayOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
@@ -261,7 +265,7 @@ class RepositoryTest {
         assertEquals(listOf(0, 1, 2), steps.map { it.position })
     }
 
-    private suspend fun revision(projectId: Long) = projects.contents(projectId)!!.let { projectRevision(it.project, it.parts, it.steps) }
+    private suspend fun revision(projectId: Long) = projects.contents(projectId)!!.revision
 
     @Test
     fun revisionIgnoresCountingAndStatus() = runBlocking {
@@ -293,13 +297,16 @@ class RepositoryTest {
         dao.insertPart(Part(projectId = projectId, name = "Hood", position = 1))
         val hood = dao.getParts(projectId).last().id
         insert(rows(projectId, position = 0).copy(partId = hood, name = "Cap"))
-        project() // another project, which the flows also carry
+        color(projectId, "Navy")
+        color(project(), "Teal") // another project, which the flows also carry
         val flowProject = projects.projects.first().single { it.id == projectId }
         val flowParts = projects.parts.first().filter { it.projectId == projectId }
         val flowSteps = projects.steps.first().filter { it.projectId == projectId }
         assertEquals(2, flowParts.size)
         assertEquals(3, flowSteps.size)
-        assertEquals(revision(projectId), projectRevision(flowProject, flowParts, flowSteps))
+        val flowColors = projects.colors.first().filter { it.projectId == projectId }
+        assertEquals(1, flowColors.size)
+        assertEquals(revision(projectId), projectRevision(flowProject, flowParts, flowSteps, flowColors))
     }
 
     @Test
@@ -308,8 +315,10 @@ class RepositoryTest {
         insert(rows(projectId, position = 0))
         insert(rows(projectId, position = 1).copy(name = "Edge"))
         dao.insertPart(Part(projectId = projectId, name = "Hood", position = 1))
+        color(projectId, "Navy")
+        color(projectId, "Teal", position = 1)
         val c = projects.contents(projectId)!!
-        assertEquals(projectRevision(c.project, c.parts, c.steps), projectRevision(c.project, c.parts.reversed(), c.steps.reversed()))
+        assertEquals(c.revision, projectRevision(c.project, c.parts.reversed(), c.steps.reversed(), c.colors.reversed()))
     }
 
     @Test
@@ -455,15 +464,22 @@ class RepositoryTest {
 
     @Test
     fun addedColorsAreKeptWithTheGrid() = runBlocking {
-        val grid = PaintedGrid(1, 4, "0000", "0451", listOf("Navy", "Hellgrün"))
+        val grid = PaintedGrid(1, 4, "0000", "0121", listOf(-1, -2))
         val step = patternStep().copy(
             patternRows = 1, patternColumns = 4, patternStitches = grid.storedStitches,
-            patternColors = grid.storedColors, patternCustomColors = grid.storedCustomColors,
+            patternColors = grid.storedColors, patternColorIds = grid.storedColorIds,
         )
         assertEquals(grid, step.paintedGrid())
-        projects.add("Hat", "", listOf(step))
-        assertEquals(grid, dao.getAllSteps().single().toNewStep().paintedGrid())
-        assertEquals(grid.customColors, grid.resizedTo(1, 2).customColors)
+        val projectId = projects.addWithParts(
+            "Hat", "", listOf(NewPart("", 1, listOf(step.copy(colorIds = "-2")))),
+            listOf(ProjectColor(id = -1, name = " Navy "), ProjectColor(id = -2, name = "Hellgrün")),
+        )!!
+        val colors = dao.getColors(projectId)
+        assertEquals(listOf("Navy", "Hellgrün"), colors.map { it.name })
+        val stored = dao.getAllSteps().single()
+        assertEquals(grid.copy(colorIds = colors.map { it.id }), stored.toNewStep().paintedGrid())
+        assertEquals("${colors[1].id}", stored.colorIds)
+        assertEquals(grid.colorIds, grid.resizedTo(1, 2).colorIds)
     }
 
     @Test
@@ -477,11 +493,149 @@ class RepositoryTest {
 
     @Test
     fun unusedAddedColorsGoAway() {
-        val grid = PaintedGrid(1, 4, "0000", "0631", listOf("Navy", "Teal", "Olive"))
-        assertEquals(PaintedGrid(1, 4, "0000", "0431", listOf("Olive")), grid.withoutUnusedColors())
-        assertNull(PaintedGrid(1, 1, "0", "0", listOf("Navy")).withoutUnusedColors().storedCustomColors)
-        val full = PaintedGrid(1, 2, "00", "0Z", List(PaintedGrid.MAX_CUSTOM_COLORS) { "c$it" })
-        assertEquals(PaintedGrid(1, 2, "00", "04", listOf("c31")), full.withoutUnusedColors())
+        val grid = PaintedGrid(1, 4, "0000", "0313", listOf(5, 6, 7))
+        assertEquals(PaintedGrid(1, 4, "0000", "0212", listOf(5, 7)), grid.withoutUnusedColors())
+        assertNull(PaintedGrid(1, 1, "0", "0", listOf(5)).withoutUnusedColors().storedColorIds)
+        val full = PaintedGrid(1, 2, "00", "0Z", List(PaintedGrid.MAX_COLORS) { it + 1L })
+        assertEquals(PaintedGrid(1, 2, "00", "01", listOf(35)), full.withoutUnusedColors())
+        // Painting with one more color makes room by dropping unused ones.
+        assertEquals(PaintedGrid(1, 2, "00", "21", listOf(35, 99)), full.withCellColor(0, 99))
+    }
+
+    @Test
+    fun cellsArePaintedWithProjectColors() {
+        val grid = PaintedGrid(1, 3, "000", "000").withCellColor(1, 8).withCellColor(2, 5).withCellColor(0, 8)
+        assertEquals(PaintedGrid(1, 3, "000", "112", listOf(8, 5)), grid)
+        assertEquals("102", grid.withCellColor(1, null).colors)
+        // Colors that become the same one are merged, and a removed one leaves no color.
+        assertEquals(PaintedGrid(1, 3, "000", "111", listOf(4)), grid.mapColors { 4 })
+        assertEquals(PaintedGrid(1, 3, "000", "001", listOf(5)), grid.mapColors { id -> id.takeIf { it == 5L } })
+    }
+
+    private suspend fun color(projectId: Long, name: String, position: Int = 0) =
+        dao.insertColor(ProjectColor(projectId = projectId, name = name, position = position))
+
+    /** A project with the colors [names] and a step that has all of them, also in its grid. */
+    private suspend fun coloredProject(vararg names: String): Pair<Long, List<Long>> {
+        val projectId = project()
+        val ids = names.mapIndexed { i, name -> color(projectId, name, i) }
+        val stored = storeColorIds(ids)
+        val cells = names.indices.joinToString("") { (it + 1).digitToChar(36).toString() }
+        insert(
+            pattern(projectId).copy(
+                colorIds = stored, patternRows = 1, patternColumns = names.size, patternStitches = null, patternColors = cells,
+                patternColorIds = stored,
+            ),
+        )
+        return projectId to ids
+    }
+
+    @Test
+    fun editSavesTheColorsAndTakesRemovedOnesOffTheSteps() = runBlocking {
+        val (projectId, ids) = coloredProject("Navy", "Cream")
+        val step = dao.getSteps(projectId).single()
+        val added = NewStep("New", StepType.Special, colorIds = "-1,${ids[1]}")
+        projects.edit(
+            projectId, "Scarf", "", listOf(formPart(projectId, listOf(FormStep.Existing(step), FormStep.Added(added)))),
+            colors = listOf(ProjectColor(id = -1, name = "Teal"), ProjectColor(id = ids[1], name = "Ecru")),
+        )
+        val colors = dao.getColors(projectId)
+        assertEquals(listOf("Teal", "Ecru"), colors.map { it.name })
+        assertEquals(ids[1], colors[1].id)
+        val (kept, new) = dao.getSteps(projectId)
+        assertEquals("${ids[1]}", kept.colorIds)
+        assertEquals("01" to "${ids[1]}", kept.patternColors to kept.patternColorIds)
+        assertEquals("${colors[0].id},${ids[1]}", new.colorIds)
+    }
+
+    @Test
+    fun editWithoutColorsKeepsThem() = runBlocking {
+        val (projectId, ids) = coloredProject("Navy", "Cream")
+        val step = dao.getSteps(projectId).single()
+        projects.edit(projectId, "Shawl", "", listOf(formPart(projectId, listOf(FormStep.Existing(step)))))
+        assertEquals(ids, dao.getColors(projectId).map { it.id })
+        assertEquals(step, dao.getSteps(projectId).single())
+    }
+
+    @Test
+    fun revisionChangesWithAColor() = runBlocking {
+        val (projectId, ids) = coloredProject("Navy")
+        val before = revision(projectId)
+        dao.updateColor(ids[0], "Teal", null, 0)
+        val renamed = revision(projectId)
+        assertNotEquals(before, renamed)
+        dao.updateColor(ids[0], "Teal", "Background", 0)
+        assertNotEquals(renamed, revision(projectId))
+    }
+
+    @Test
+    fun rolesAreSavedAndCopiedUnlessTaken() = runBlocking {
+        val (left, leftIds) = coloredProject("Navy", "Cream")
+        val step = dao.getSteps(left).single()
+        projects.edit(
+            left, "Left", "", listOf(formPart(left, listOf(FormStep.Existing(step)))),
+            colors = listOf(ProjectColor(id = leftIds[0], name = "Navy", role = " Background "), ProjectColor(id = leftIds[1], name = "Cream", role = " ")),
+        )
+        assertEquals(listOf("Background", null), dao.getColors(left).map { it.role })
+        assertEquals(listOf("Background · Navy", "Cream"), dao.getColors(left).map { it.label })
+        projects.duplicate(left, "Copy")
+        assertEquals(listOf("Background", null), dao.getColors(dao.getAll().first { it.name == "Copy" }.id).map { it.role })
+        val (right, _) = coloredProject("Cream", "Teal", "Rust")
+        listOf("Main", "background", "Contrast").zip(dao.getColors(right)).forEach { (role, color) ->
+            dao.updateColor(color.id, color.name, role, color.position)
+        }
+        projects.combine(left, listOf(right), "Both")
+        // Cream stays as it was here, and Teal's role is taken.
+        assertEquals(
+            listOf("Navy" to "Background", "Cream" to null, "Teal" to null, "Rust" to "Contrast"),
+            dao.getColors(left).map { it.name to it.role },
+        )
+    }
+
+    @Test
+    fun duplicateHasColorsOfItsOwn() = runBlocking {
+        val (projectId, ids) = coloredProject("Navy", "Cream")
+        projects.duplicate(projectId, "Copy")
+        val copy = dao.getAll().first { it.name == "Copy" }
+        val colors = dao.getColors(copy.id)
+        assertEquals(listOf("Navy", "Cream"), colors.map { it.name })
+        assertTrue(colors.none { it.id in ids })
+        val step = dao.getSteps(copy.id).single()
+        assertEquals(storeColorIds(colors.map { it.id }), step.colorIds)
+        assertEquals("12" to step.colorIds, step.patternColors to step.patternColorIds)
+    }
+
+    @Test
+    fun combiningMergesTheColorsByName() = runBlocking {
+        val (left, leftIds) = coloredProject("Navy", "Cream")
+        val (right, _) = coloredProject("Teal", " navy")
+        val rightStep = dao.getSteps(right).single().id
+        assertTrue(projects.combine(left, listOf(right), "Both"))
+        val colors = dao.getColors(left)
+        assertEquals(listOf("Navy", "Cream", "Teal"), colors.map { it.name })
+        assertEquals(leftIds, colors.take(2).map { it.id })
+        val step = dao.getStep(rightStep)!!
+        assertEquals("${colors[2].id},${colors[0].id}", step.colorIds)
+        assertEquals("12" to step.colorIds, step.patternColors to step.patternColorIds)
+        assertEquals(colors, dao.getAllColors())
+    }
+
+    @Test
+    fun combiningTooManyColorsChangesNothing() = runBlocking {
+        val (left, _) = coloredProject(*Array(MAX_PROJECT_COLORS) { "c$it" })
+        val (right, _) = coloredProject("Navy")
+        val before = revision(left) to revision(right)
+        assertFalse(projects.combine(left, listOf(right), "Both"))
+        assertEquals(before, revision(left) to revision(right))
+        val (same, _) = coloredProject("C3")
+        assertTrue(projects.combine(left, listOf(same), "Both"))
+    }
+
+    @Test
+    fun usedColorsAreThoseOfTheStepAndItsCells() {
+        val step = patternStep().copy(colorIds = "4", patternColors = "0200", patternColorIds = "5,6")
+        assertEquals(setOf(4L, 6L), step.usedColorIds())
+        assertEquals(setOf(4L), step.copy(patternColors = null, patternColorIds = null).usedColorIds())
     }
 
     @Test

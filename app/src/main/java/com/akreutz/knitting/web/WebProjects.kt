@@ -2,17 +2,18 @@ package com.akreutz.knitting.web
 
 import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.FormStep
+import com.akreutz.knitting.data.MAX_PROJECT_COLORS
 import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.colorNameKey
 import com.akreutz.knitting.data.contents
 import com.akreutz.knitting.data.hasValidCells
 import com.akreutz.knitting.data.paintedGrid
-import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.toNewStep
-import com.akreutz.knitting.ui.projects.yarnColorOrNull
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.Locale
@@ -27,7 +28,7 @@ class WebProjects(private val repository: ProjectRepository) {
 
     /** The project as JSON, or null if there is none with this id. */
     suspend fun get(id: Long): String? = repository.contents(id)?.let {
-        ProjectProtocol.encode(it, projectRevision(it.project, it.parts, it.steps))
+        ProjectProtocol.encode(it, it.revision)
     }
 
     suspend fun save(body: String): WebAnswer {
@@ -41,14 +42,17 @@ class WebProjects(private val repository: ProjectRepository) {
     private suspend fun add(save: ProjectSave): WebAnswer {
         // A new project has no ids to refer to.
         if (save.revision != null || save.parts.any { it.id != null || it.steps.any { s -> s.id != null } }) return invalid()
+        val colors = save.colors.orEmpty()
+        if (!areValid(colors, stored = emptyList())) return invalid()
+        val colorIds = colors.map { it.id }.toSet()
         val parts = save.parts.mapIndexed { i, part ->
             val steps = part.steps.mapIndexed { j, step ->
-                if (!step.hasValidGrid()) return invalid(i, j)
+                if (!step.hasValidGrid(colorIds)) return invalid(i, j)
                 step.input.toNewStep(step.grid?.normalized()) ?: return invalid(i, j)
             }
             NewPart(part.name, part.count, steps)
         }
-        val id = repository.addWithParts(save.name, save.description, parts) ?: return invalid()
+        val id = repository.addWithParts(save.name, save.description, parts, colors) ?: return invalid()
         return saved(id) ?: gone()
     }
 
@@ -56,6 +60,9 @@ class WebProjects(private val repository: ProjectRepository) {
         val current = repository.contents(id) ?: return gone()
         // Without the revision the browser's copy could not be told from a stale one.
         val revision = save.revision ?: return invalid()
+        val colors = save.colors ?: current.colors
+        if (!areValid(colors, stored = current.colors)) return invalid()
+        val colorIds = colors.map { it.id }.toSet()
         val storedParts = current.parts.associateBy { it.id }
         val storedSteps = current.steps.associateBy { it.id }
         val seenParts = HashSet<Long>()
@@ -67,7 +74,7 @@ class WebProjects(private val repository: ProjectRepository) {
                 val stepId = step.id
                 val stored = stepId?.let { storedSteps[it] }
                 if (stepId != null && (stored == null || !seenSteps.add(stepId))) return invalid()
-                if (!step.hasValidGrid()) return invalid(i, j)
+                if (!step.hasValidGrid(colorIds)) return invalid(i, j)
                 if (stored != null) {
                     val storedNew = stored.toNewStep()
                     // A grid painted in the browser replaces the stored one; without one the stored grid stays.
@@ -86,17 +93,32 @@ class WebProjects(private val repository: ProjectRepository) {
             removedPartIds = storedParts.keys.filter { it !in seenParts },
             removedStepIds = storedSteps.keys.filter { it !in seenSteps },
             expectedRevision = revision,
+            colors = colors,
         )
         if (saved) return saved(id) ?: gone()
         return if (repository.contents(id) == null) gone() else WebAnswer(409, """{"error":"changed"}""")
     }
 
     /**
-     * Whether the step's grid from the browser, if it sent one, could have been painted by the app: valid cells and only
-     * added colors the app has a shade for.
+     * Whether the phone's form would accept [colors] for a project that has the colors [stored]: names that are all there and
+     * differ, roles that differ, not too many, and ids of the project's own colors or negative ones for added colors.
      */
-    private fun SaveStep.hasValidGrid(): Boolean =
-        grid == null || grid.hasValidCells() && grid.customColors.all { yarnColorOrNull(it) != null }
+    private fun areValid(colors: List<ProjectColor>, stored: List<ProjectColor>): Boolean {
+        val storedIds = stored.map { it.id }.toSet()
+        return colors.size <= maxOf(MAX_PROJECT_COLORS, stored.size) &&
+            colors.all { it.name.isNotBlank() && (it.id < 0 || it.id in storedIds) } &&
+            colors.distinctBy { it.id }.size == colors.size &&
+            colors.distinctBy { colorNameKey(it.name) }.size == colors.size &&
+            colors.mapNotNull { it.role }.let { roles -> roles.distinctBy(::colorNameKey).size == roles.size }
+    }
+
+    /**
+     * Whether the step uses only the project's colors, those with [colorIds], and its grid from the browser, if it sent one,
+     * could have been painted by the app.
+     */
+    private fun SaveStep.hasValidGrid(colorIds: Set<Long>): Boolean =
+        colorIds.containsAll(input.colorIds) &&
+            (grid == null || grid.hasValidCells() && colorIds.containsAll(grid.colorIds))
 
     /** The grid with its digits as the app writes them, in upper case. */
     private fun PaintedGrid.normalized() =
@@ -107,7 +129,7 @@ class WebProjects(private val repository: ProjectRepository) {
         if (type != StepType.Pattern) return this
         val grid = paintedGrid()?.withoutUnusedColors()
         return copy(
-            patternStitches = grid?.storedStitches, patternColors = grid?.storedColors, patternCustomColors = grid?.storedCustomColors,
+            patternStitches = grid?.storedStitches, patternColors = grid?.storedColors, patternColorIds = grid?.storedColorIds,
             patternGuides = grid?.storedGuides,
         )
     }

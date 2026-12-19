@@ -13,10 +13,13 @@ class ProjectRepository(private val db: KnittingDatabase) {
     val projects: Flow<List<Project>> = dao.observeAll()
     val parts: Flow<List<Part>> = dao.observeAllParts()
     val steps: Flow<List<Step>> = dao.observeAllSteps()
+    val colors: Flow<List<ProjectColor>> = dao.observeAllColors()
 
     /** See [contents]; reads in the current transaction if there is one. */
     internal suspend fun read(projectId: Long): ProjectContents? =
-        dao.getProject(projectId)?.let { ProjectContents(it, dao.getParts(projectId), dao.getSteps(projectId)) }
+        dao.getProject(projectId)?.let {
+            ProjectContents(it, dao.getParts(projectId), dao.getSteps(projectId), dao.getColors(projectId))
+        }
 
     suspend fun hasProjectInProgress(): Boolean = dao.getAll().any { it.status == ProjectStatus.InProgress }
 
@@ -25,21 +28,27 @@ class ProjectRepository(private val db: KnittingDatabase) {
         addWithParts(name, description, listOf(NewPart(steps = steps)))
 
     /**
-     * Adds a project with [parts] in order, each with its steps in order; returns its id, or null (and adds nothing)
-     * if [name] is blank.
+     * Adds a project with [parts] in order, each with its steps in order, and the [colors] the steps refer to by the ids
+     * they have here; returns its id, or null (and adds nothing) if [name] is blank.
      */
-    suspend fun addWithParts(name: String, description: String, parts: List<NewPart>): Long? {
+    suspend fun addWithParts(
+        name: String,
+        description: String,
+        parts: List<NewPart>,
+        colors: List<ProjectColor> = emptyList(),
+    ): Long? {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return null
         return db.withTransaction {
             val projectId = dao.insert(Project(name = trimmedName, description = description.trim().ifEmpty { null }))
+            val colorIds = saveColors(projectId, colors)
             // Every project has at least one part to hold its steps.
             parts.ifEmpty { listOf(NewPart()) }.forEachIndexed { partPosition, part ->
                 val partId = dao.insertPart(
                     Part(projectId = projectId, name = part.name.trim(), count = part.count.coerceIn(1, MAX_PART_COUNT), position = partPosition),
                 )
                 part.steps.forEachIndexed { position, step ->
-                    dao.insertStep(step.toStep(projectId, partId).copy(position = position))
+                    dao.insertStep(step.mapColors(colorIds::get).toStep(projectId, partId).copy(position = position))
                 }
             }
             projectId
@@ -47,10 +56,30 @@ class ProjectRepository(private val db: KnittingDatabase) {
     }
 
     /**
+     * Makes [colors] the project's, in order: its existing ones among them are updated, the others are added as new ones, and
+     * existing ones that are missing are deleted. Returns the id to store for each id in [colors].
+     */
+    private suspend fun saveColors(projectId: Long, colors: List<ProjectColor>): Map<Long, Long> {
+        val existing = dao.getColors(projectId).map { it.id }.toSet()
+        (existing - colors.map { it.id }.toSet()).forEach { dao.deleteColor(it) }
+        return colors.withIndex().associate { (position, color) ->
+            val name = color.name.trim()
+            val role = color.role?.trim()?.ifEmpty { null }
+            color.id to if (color.id in existing) {
+                dao.updateColor(color.id, name, role, position)
+                color.id
+            } else {
+                dao.insertColor(ProjectColor(projectId = projectId, name = name, role = role, position = position))
+            }
+        }
+    }
+
+    /**
      * Saves the project form: [parts] are the final parts in order, each with its final steps in order, and
      * [removedPartIds] and [removedStepIds] the existing ones to delete. Edited steps keep the counters they have by now,
      * not the ones they had when the form opened, as far as they still fit; a part knitted fewer times loses the
-     * counters of the copies it no longer has. Returns false and changes nothing if the project is gone or, when
+     * counters of the copies it no longer has. [colors] are the final colors, which the steps refer to; a step loses
+     * the ones that are not among them. Null keeps the project's colors as they are. Returns false and changes nothing if the project is gone or, when
      * [expectedRevision] is given, it is no longer the [projectRevision] the form was made from; true when saved.
      */
     suspend fun edit(
@@ -61,15 +90,17 @@ class ProjectRepository(private val db: KnittingDatabase) {
         removedPartIds: List<Long> = emptyList(),
         removedStepIds: List<Long> = emptyList(),
         expectedRevision: String? = null,
+        colors: List<ProjectColor>? = null,
     ): Boolean {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return false
         return db.withTransaction {
             val current = read(projectId) ?: return@withTransaction false
-            if (expectedRevision != null && projectRevision(current.project, current.parts, current.steps) != expectedRevision) {
+            if (expectedRevision != null && current.revision != expectedRevision) {
                 return@withTransaction false
             }
             dao.updateDetails(projectId, trimmedName, description.trim().ifEmpty { null })
+            val colorIds = saveColors(projectId, colors ?: current.colors)
             removedStepIds.forEach { dao.deleteStep(it) }
             val partIds = parts.mapIndexed { partPosition, part ->
                 val count = part.count.coerceIn(1, MAX_PART_COUNT)
@@ -83,15 +114,18 @@ class ProjectRepository(private val db: KnittingDatabase) {
                     when (formStep) {
                         is FormStep.Existing -> {
                             dao.updateStepPlace(formStep.step.id, partId, position)
-                            val edited = formStep.edited
                             val step = dao.getStep(formStep.step.id)
-                            if (edited != null && step != null) {
-                                val updated = step.withDefinition(edited)
+                            // A step that was not edited changes only when it loses a color.
+                            val new = (formStep.edited ?: step?.toNewStep())?.mapColors(colorIds::get)
+                            if (step != null && new != null && new != step.toNewStep()) {
+                                val updated = step.withDefinition(new)
                                 dao.updateStep(updated)
                                 dao.getCounters(step.id).forEach { dao.upsertCounter(it.clampedTo(updated)) }
                             }
                         }
-                        is FormStep.Added -> dao.insertStep(formStep.step.toStep(projectId, partId).copy(position = position))
+                        is FormStep.Added -> dao.insertStep(
+                            formStep.step.mapColors(colorIds::get).toStep(projectId, partId).copy(position = position),
+                        )
                     }
                 }
                 partId to count
@@ -104,15 +138,18 @@ class ProjectRepository(private val db: KnittingDatabase) {
         }
     }
 
-    /** Adds a new Created project named [name] with the project's description and a fresh copy of its parts and steps. */
+    /** Adds a new Created project named [name] with the project's description and a fresh copy of its colors, parts and steps. */
     suspend fun duplicate(projectId: Long, name: String) = db.withTransaction {
         val project = dao.getProject(projectId) ?: return@withTransaction
         val copyId = dao.insert(Project(name = name, description = project.description))
         val steps = dao.getSteps(projectId).groupBy { it.partId }
+        val colorIds = saveColors(copyId, dao.getColors(projectId))
         // Counters start over; the charted grids are kept.
         dao.getParts(projectId).forEach { part ->
             val partId = dao.insertPart(part.copy(id = 0, projectId = copyId))
-            steps[part.id].orEmpty().forEach { dao.insertStep(it.copy(id = 0, projectId = copyId, partId = partId)) }
+            steps[part.id].orEmpty().forEach {
+                dao.insertStep(it.withColors(colorIds::get).copy(id = 0, projectId = copyId, partId = partId))
+            }
         }
     }
 
@@ -121,21 +158,29 @@ class ProjectRepository(private val db: KnittingDatabase) {
      * projects. Their parts follow the project's own, in the order given, and keep their steps and counters. A part
      * without a name, as every project made in one piece has, is named after the project it came from, so that "Left
      * sock" and "Right sock" become the parts of "Socks". The combined project is in progress if any of them was, and
-     * finished only if all were.
+     * finished only if all were. The others' colors are added unless the project has one of the same name.
+     * Returns false and changes nothing when that would make more than [MAX_PROJECT_COLORS] colors.
      */
-    suspend fun combine(projectId: Long, otherIds: List<Long>, name: String) {
+    suspend fun combine(projectId: Long, otherIds: List<Long>, name: String): Boolean {
         val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) return
-        db.withTransaction {
-            val project = dao.getProject(projectId) ?: return@withTransaction
+        if (trimmedName.isEmpty()) return true
+        return db.withTransaction {
+            val project = dao.getProject(projectId) ?: return@withTransaction true
             val others = otherIds.distinct().filter { it != projectId }.mapNotNull { dao.getProject(it) }
-            if (others.isEmpty()) return@withTransaction
+            if (others.isEmpty()) return@withTransaction true
+            // Every color has an id of its own, so those of all the others can be looked up together.
+            val adopted = dao.getColors(projectId).adopting(others.flatMap { dao.getColors(it.id) })
+                ?: return@withTransaction false
+            val savedIds = saveColors(projectId, adopted.colors)
             var position = 0
             for (source in listOf(project) + others) {
                 dao.getParts(source.id).forEach { part ->
                     dao.movePart(part.id, projectId, part.name.ifBlank { source.name }, position++)
                 }
                 if (source.id != projectId) {
+                    dao.getSteps(source.id).forEach { step ->
+                        dao.updateStep(step.withColors { id -> adopted.ids[id]?.let(savedIds::get) })
+                    }
                     dao.moveSteps(source.id, projectId)
                     dao.delete(source.id)
                 }
@@ -160,6 +205,7 @@ class ProjectRepository(private val db: KnittingDatabase) {
             dao.updateDetails(projectId, trimmedName, description)
             dao.updateStatus(projectId, status, startedAt, completedAt)
             dao.updateActivePart(projectId, null, 0)
+            true
         }
     }
 

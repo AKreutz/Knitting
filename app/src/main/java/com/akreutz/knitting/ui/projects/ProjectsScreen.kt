@@ -74,7 +74,9 @@ import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectStatus
+import com.akreutz.knitting.data.MAX_PROJECT_COLORS
 import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
@@ -95,6 +97,7 @@ fun ProjectsScreen(
     val projects by viewModel.projects.collectAsState()
     val stepsByProject by viewModel.stepsByProject.collectAsState()
     val partsByProject by viewModel.partsByProject.collectAsState()
+    val colorsByProject by viewModel.colorsByProject.collectAsState()
     val sort by viewModel.sort.collectAsState()
     val sortedProjects = remember(projects, sort) { projects.sortedWith(sort.comparator()) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -108,19 +111,24 @@ fun ProjectsScreen(
     val projectToEdit = projects.firstOrNull { it.id == projectToEditId }
     // The revision the form opened with, so saving can be refused when the browser changed the project since.
     val editRevision = rememberSaveable(projectToEditId) {
-        projectToEdit?.let { projectRevision(it, partsByProject[it.id].orEmpty(), stepsByProject[it.id].orEmpty()) }.orEmpty()
+        projectToEdit?.let {
+            projectRevision(
+                it, partsByProject[it.id].orEmpty(), stepsByProject[it.id].orEmpty(), colorsByProject[it.id].orEmpty(),
+            )
+        }.orEmpty()
     }
     // The projects whose steps the project form can copy, each with its parts that have steps.
     val projectsWithSteps = projects.mapNotNull { project ->
         val steps = stepsByProject[project.id].orEmpty().groupBy { it.partId }
         val parts = partsByProject[project.id].orEmpty().mapNotNull { part -> steps[part.id]?.let { part to it } }
-        parts.takeIf { it.isNotEmpty() }?.let { CopySource(project, it) }
+        parts.takeIf { it.isNotEmpty() }?.let { CopySource(project, it, colorsByProject[project.id].orEmpty()) }
     }
 
     ProjectsContent(
         projects = sortedProjects,
         stepsByProject = stepsByProject,
         partsByProject = partsByProject,
+        colorsByProject = colorsByProject,
         onAddClick = { showAddDialog = true },
         onProjectStartClick = { projectToStartId = it.id },
         onProjectEditClick = { projectToEditId = it.id },
@@ -138,8 +146,14 @@ fun ProjectsScreen(
                 .map { it to stepsByProject[it.id].orEmpty().size },
             onDismiss = { projectToCombineId = null },
             onConfirm = { name, others ->
-                viewModel.combineProjects(projectToCombine, others, name)
-                projectToCombineId = null
+                viewModel.combineProjects(projectToCombine, others, name) { combined ->
+                    if (combined) {
+                        projectToCombineId = null
+                    } else {
+                        val message = resources.getString(R.string.combine_too_many_colors, MAX_PROJECT_COLORS)
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
+                }
             },
         )
     }
@@ -173,6 +187,7 @@ fun ProjectsScreen(
             initialDescription = projectToEdit.description.orEmpty(),
             existingParts = partsByProject[projectToEdit.id].orEmpty(),
             existingSteps = stepsByProject[projectToEdit.id].orEmpty(),
+            existingColors = colorsByProject[projectToEdit.id].orEmpty(),
             otherProjects = projectsWithSteps.filter { it.project.id != projectToEdit.id },
             titleRes = R.string.edit_project_title,
             confirmRes = R.string.save,
@@ -181,8 +196,10 @@ fun ProjectsScreen(
                 projectToDeleteId = projectToEdit.id
                 projectToEditId = null
             },
-            onConfirm = { name, description, parts, removedParts, removedSteps ->
-                viewModel.editProject(projectToEdit, name, description, parts, removedParts, removedSteps, editRevision) { saved ->
+            onConfirm = { name, description, colors, parts, removedParts, removedSteps ->
+                viewModel.editProject(
+                    projectToEdit, name, description, colors, parts, removedParts, removedSteps, editRevision,
+                ) { saved ->
                     if (saved) {
                         projectToEditId = null
                     } else {
@@ -197,11 +214,11 @@ fun ProjectsScreen(
         AddProjectDialog(
             otherProjects = projectsWithSteps,
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, description, parts, _, _ ->
+            onConfirm = { name, description, colors, parts, _, _ ->
                 val newParts = parts.map { part ->
                     NewPart(part.name, part.count, part.steps.map { (it as FormStep.Added).step })
                 }
-                viewModel.addProject(name, description, newParts)
+                viewModel.addProject(name, description, colors, newParts)
                 showAddDialog = false
             },
         )
@@ -219,6 +236,7 @@ private fun ProjectsContent(
     onProjectDuplicateClick: (Project) -> Unit,
     modifier: Modifier = Modifier,
     onProjectCombineClick: (Project) -> Unit = {},
+    colorsByProject: Map<Long, List<ProjectColor>> = emptyMap(),
 ) {
     val listState = rememberLazyListState()
     // The FAB shrinks to an icon once the list scrolls away from the top.
@@ -271,6 +289,7 @@ private fun ProjectsContent(
                                 project = project,
                                 steps = stepsByProject[project.id].orEmpty(),
                                 parts = partsByProject[project.id].orEmpty(),
+                                colors = colorsByProject[project.id].orEmpty(),
                                 modifier = Modifier.animateItem(),
                                 onStartClick = { onProjectStartClick(project) },
                                 onEditClick = { onProjectEditClick(project) },
@@ -313,6 +332,7 @@ internal fun ProjectCard(
     modifier: Modifier = Modifier,
     steps: List<Step> = emptyList(),
     parts: List<Part> = emptyList(),
+    colors: List<ProjectColor> = emptyList(),
     onStartClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDuplicateClick: (() -> Unit)? = null,
@@ -445,6 +465,7 @@ internal fun ProjectCard(
                                             // Counting happens on the in-progress screen, not here.
                                             counter = null,
                                             onCountStep = null,
+                                            colors = colors,
                                             branch = stepBranchAt(index, partSteps.size),
                                         )
                                     }

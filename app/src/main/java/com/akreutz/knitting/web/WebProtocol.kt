@@ -3,15 +3,19 @@ package com.akreutz.knitting.web
 import androidx.compose.ui.graphics.Color
 import com.akreutz.knitting.data.ActiveProject
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.completedFraction
 import com.akreutz.knitting.data.decrement
 import com.akreutz.knitting.data.increment
+import com.akreutz.knitting.data.parseColorIds
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
+import com.akreutz.knitting.ui.projects.names
 import com.akreutz.knitting.ui.projects.yarnColorOrNull
+import com.akreutz.knitting.ui.projects.yarns
 import java.util.Locale
 
 /** A tap from the browser on one step's counter. */
@@ -23,10 +27,11 @@ data class WebStep(val stepId: Long, val delta: Int)
  * Phone to browser: `{"project": name, "part": the part copy worked on, e.g. "Sock 2", or null, "description": text or
  * null, "progress": 0..1 (of the whole project) or null, "steps": [{"id", "name",
  * "type", "prog", "max", "inc", "dec", "current", "done"}]}`, plus
- * `"color"`, `"shade"` (`#rrggbb`, only for a color name the app knows), `"rowPattern"` and `"details"` (`{"k": method, needle,
+ * `"color"` (the names of its colors in one line), `"yarns"` (`[{"name", "shade"}]`, the shade as `#rrggbb` or null for a name the
+ * app does not know), `"rowPattern"` and `"details"` (`{"k": method, needle,
  * shaping or description, "v": the entered text}`)
  * where the step has them, `"cols"` on a pattern step with a grid, with its `"stitches"` and `"colors"` as stored in the step and the shades of
- * its added colors as `"customColors"`, and its guide lines as `"guides"` (`[[row, column, row, column], …]`, see
+ * its colors, which the digits count from 1, as `"customColors"`, and its guide lines as `"guides"` (`[[row, column, row, column], …]`, see
  * ProjectProtocol),
  * `"row"` and `"rows"` on pattern steps, `"round"` and `"every"` (rounds since the last one, and the interval) on
  * increases and decreases worked every few rounds, and `"cm": true` when the counts are millimeters; `{"project": null}` when no
@@ -37,14 +42,14 @@ data class WebStep(val stepId: Long, val delta: Int)
 object WebProtocol {
     fun encode(active: ActiveProject?): String {
         if (active == null) return """{"project":null}"""
-        val steps = active.steps.joinToString(",") { encode(it, it.id == active.current?.id) }
+        val steps = active.steps.joinToString(",") { encode(it, it.id == active.current?.id, active.colors) }
         val description = active.project.description?.let(::quote) ?: "null"
         val part = active.partLabel?.let(::quote) ?: "null"
         val progress = active.progress?.let { "%.4f".format(Locale.ROOT, it) } ?: "null"
         return """{"project":${quote(active.project.name)},"part":$part,"description":$description,"progress":$progress,"steps":[$steps]}"""
     }
 
-    private fun encode(tracked: TrackedStep, current: Boolean): String {
+    private fun encode(tracked: TrackedStep, current: Boolean, projectColors: List<ProjectColor>): String {
         val step = tracked.step
         val pattern = step.type == StepType.Pattern
         // A tap on a pattern moves a row and on a shaping step with an interval a round, never the count itself.
@@ -70,10 +75,11 @@ object WebProtocol {
                 val size = rows * columns
                 step.patternStitches?.takeIf { it.length == size }?.let { fields += """"stitches":${quote(it)}""" }
                 step.patternColors?.takeIf { it.length == size }?.let { fields += """"colors":${quote(it)}""" }
-                step.patternCustomColors?.let { names ->
+                step.patternColorIds?.let { ids ->
                     // Every color keeps its place, as the cells refer to them by it.
-                    val shades = names.split("\n").joinToString(",") { name ->
-                        yarnColorOrNull(name)?.let { quote(hex(it)) } ?: "null"
+                    val shades = parseColorIds(ids).joinToString(",") { id ->
+                        val name = projectColors.firstOrNull { it.id == id }?.name
+                        name?.let(::yarnColorOrNull)?.let { quote(hex(it)) } ?: "null"
                     }
                     fields += """"customColors":[$shades]"""
                 }
@@ -86,9 +92,13 @@ object WebProtocol {
             fields += """"every":${step.shapingInterval}"""
         }
         if (step.trackInCm) fields += """"cm":true"""
-        step.color?.let { color ->
-            fields += """"color":${quote(color)}"""
-            yarnColorOrNull(color)?.let { fields += """"shade":"${hex(it)}"""" }
+        val stepYarns = projectColors.yarns(step.colorIds)
+        stepYarns.names()?.let { names ->
+            fields += """"color":${quote(names)}"""
+            val yarns = stepYarns.joinToString(",") { yarn ->
+                """{"name":${quote(yarn.name)},"shade":${yarn.shade?.let { quote(hex(it)) } ?: "null"}}"""
+            }
+            fields += """"yarns":[$yarns]"""
         }
         step.rowPattern?.let { fields += """"rowPattern":${quote(it.name)}""" }
         val details = details(step).map { (key, value) -> """{"k":"$key","v":${quote(value)}}""" }

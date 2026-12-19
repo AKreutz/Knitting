@@ -78,6 +78,7 @@
   .panel .details { font-size: .875rem; }
   .ball { flex: none; width: 38px; height: 38px; padding: 4px; background: var(--oatmeal-light); border-radius: 10px; }
   .ball svg { display: block; width: 100%; height: 100%; }
+  .balls { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 122px; }
   .gridwrap { margin-top: 8px; padding: 8px 8px 4px; background: var(--cream); border-radius: 8px; color: var(--espresso); }
   .gridwrap svg { display: block; margin: 0 auto; width: 100%; height: auto; }
   .gridwrap .used { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 4px 0; }
@@ -196,8 +197,7 @@
   .glayer button { height: 38px; min-width: 0; padding: 0 14px; border-radius: 0; background: var(--cream); font-size: .9375rem; }
   .glayer button[aria-pressed="true"] { background: var(--sage); color: #fff; }
   .gedit .gridwrap { max-width: none; overflow-x: auto; }
-  .gactions .gadd { display: flex; gap: 6px; margin: 0; }
-  .gactions .gadd input { width: 15em; height: 40px; }
+  .gactions .gimport { flex-basis: 100%; }
   .gactions .tbtn { height: 40px; min-width: 0; padding: 0 14px; font-size: .9375rem; }
   .ed .gactions select.gcopy { width: auto; max-width: 16em; height: 40px; }
   /* The editor's toolbar is a column of rows, one for each kind of control (grid.js). */
@@ -226,6 +226,20 @@
              padding: 12px 16px; background: var(--oatmeal-dark); box-shadow: 0 -2px 8px rgba(43,32,24,.08); }
   .savebar .smsg { flex: 1; margin: 0; color: var(--taupe); }
   .savebar .smsg.error { color: var(--error); font-weight: 500; }
+  .edcolors h2 { margin: 16px 0 8px; }
+  .clrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 4px 16px; }
+  .clr { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .clr .place { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; }
+  .clr input { flex: 1; min-width: 0; }
+  .clradd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+  .ed .clradd input { width: 21em; max-width: 100%; }
+  .clradd .tbtn { color: inherit; }
+  .edcolors .err:empty { display: none; }
+  .picks { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; width: auto; height: 40px; padding: 0 12px;
+    border-radius: 8px; border: 1px solid var(--outline); background: transparent; color: inherit; font: inherit; font-size: .9375rem; }
+  .pick[aria-pressed="true"] { border-color: var(--terracotta); box-shadow: 0 0 0 1px var(--terracotta); background: var(--oatmeal-light); }
+  .pick .swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--taupe); flex: none; }
   @media (max-width: 700px) { .edhead { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -360,7 +374,7 @@ const svgEl = (tag, attrs) => {
   return e;
 };
 
-// What the step's type adds to its name: the row pattern, the entered details and, if there is no yarn ball, the color.
+// What the step's type adds to its name: the row pattern, the entered details and, if yarn balls do not show all of it, the color.
 function detailLine(step, withColor) {
   return [step.rowPattern && T.rowPatterns[step.rowPattern], ...(step.details || []).map(d => d.v), withColor ? step.color : null]
     .filter(Boolean).join(' · ');
@@ -395,9 +409,21 @@ function yarnBall(shade) {
   return box;
 }
 
+// The step's yarn colors as balls: box is null when the app has a shade for none, all whether the balls show every color.
+function yarnBalls(step, plain) {
+  const yarns = step.yarns || [], known = yarns.filter(y => /^#[0-9a-f]{6}$/i.test(y.shade || ''));
+  const box = known.length ? el('span', 'balls') : null;
+  for (const yarn of known) {
+    const ball = yarnBall(yarn.shade);
+    if (plain) ball.className = 'ball plain';
+    ball.title = yarn.name;
+    box.append(ball);
+  }
+  return { box, all: known.length > 0 && known.length === yarns.length };
+}
+
 // The pattern grid like the app draws it: rows numbered from the bottom, columns from the right, heavier lines on every
 // 5th and 10th, the rows already knitted (the bottom ones) dimmed.
-const PALETTE = [null, '#B5493B', '#E0A526', '#6E8B5B'];
 // Symbols as paths in a cell of size 1: M1L, M1R, knit and purl through the back loop, special.
 const SYMBOLS = {
   8: 'M.36 .28L.6 .68M.32 .7H.68',
@@ -459,7 +485,7 @@ function patternGrid(step, { fit, mark } = {}) {
   // Each guide line is [row, col, row, col] of the corners it joins, counted from the top left.
   let guides = step.guides || [];
   // The fixed colors, followed by the ones added in the app.
-  let palette = PALETTE.concat(step.customColors || []);
+  let palette = [null].concat(step.customColors || []);
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
   const width = gridWidth(rows, cols), height = rows * C + labelH;
@@ -579,7 +605,7 @@ function patternGrid(step, { fit, mark } = {}) {
     }
     stitches = next.stitches;
     colors = next.colors;
-    palette = PALETTE.concat(next.customColors || []);
+    palette = [null].concat(next.customColors || []);
     for (let r = 0; r < rows; r++) {
       const from = r * cols, to = from + cols;
       if (was.stitches.slice(from, to) === stitches.slice(from, to) && was.colors.slice(from, to) === colors.slice(from, to)) continue;
@@ -602,14 +628,14 @@ function patternGrid(step, { fit, mark } = {}) {
 
 function currentPanel(step) {
   const panel = el('section', 'panel');
-  // A yarn color the app has a shade for is shown as a ball, any other is written in the details.
-  const shade = /^#[0-9a-f]{6}$/i.test(step.shade || '') ? step.shade : null;
+  // Yarn colors the app has a shade for are shown as balls; if it lacks any, they are written in the details.
+  const balls = yarnBalls(step);
   const top = el('div', 'top'), heading = el('div');
   heading.append(el('div', 'label', T.current), el('h3', '', step.name + ' · ' + T.types[step.type]));
-  const details = detailLine(step, !shade);
+  const details = detailLine(step, !balls.all);
   if (details) heading.append(el('div', 'details', details));
   top.append(heading);
-  if (shade) { const ball = yarnBall(shade); ball.title = step.color; top.append(ball); }
+  if (balls.box) top.append(balls.box);
   const focus = el('button', 'tofocus', T.focus);
   focus.type = 'button';
   focus.title = T.focusHint;
@@ -680,7 +706,7 @@ const expanded = new Set();
 
 // A step in the previous and next lists: icon, name, type and yarn color; tapping it opens its details, counter and chart.
 function stepRow(step) {
-  const shade = /^#[0-9a-f]{6}$/i.test(step.shade || '') ? step.shade : null;
+  const balls = yarnBalls(step, true);
   const row = el('div', 'srow' + (expanded.has(step.id) ? ' open' : ''));
   const head = el('div', 'shead');
   head.tabIndex = 0;
@@ -694,9 +720,9 @@ function stepRow(step) {
   head.onclick = toggle;
   head.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
   const name = el('span', 'name', step.name);
-  name.append(el('small', '', [T.types[step.type], shade ? null : step.color].filter(Boolean).join(' · ')));
+  name.append(el('small', '', [T.types[step.type], balls.all ? null : step.color].filter(Boolean).join(' · ')));
   head.append(typeIcon(step.type), name);
-  if (shade) { const ball = yarnBall(shade); ball.className = 'ball plain'; ball.title = step.color; head.append(ball); }
+  if (balls.box) head.append(balls.box);
   head.append(el('span', 'chevron'));
   row.append(head);
 

@@ -1,7 +1,9 @@
 package com.akreutz.knitting
 
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.ui.projects.fileColors
 import com.akreutz.knitting.ui.projects.parseGridLines
+import com.akreutz.knitting.ui.projects.withFileColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -25,6 +27,16 @@ class GridImportTest {
     @Test
     fun readsStitchesAndColors() {
         assertEquals(PaintedGrid(2, 2, "0156", "0123"), parseGridLines(listOf("01", "56", "colors", "01", "23")))
+    }
+
+    @Test
+    fun fileColorsBecomeProjectColors() {
+        val grid = parseGridLines(listOf("colors", "01", "33"))!!
+        assertEquals(listOf(1, 3), grid.fileColors())
+        assertEquals(PaintedGrid(2, 2, "0000", "0122", listOf(8, 9)), grid.withFileColors(mapOf(1 to 8, 3 to 9)))
+        assertEquals(PaintedGrid(2, 2, "0000", "0100", listOf(8)), grid.withFileColors(mapOf(1 to 8, 3 to null)))
+        assertEquals(PaintedGrid(2, 2, "0000", "0111", listOf(8)), grid.withFileColors(mapOf(1 to 8, 3 to 8)))
+        assertEquals(emptyList<Int>(), parseGridLines(listOf("01"))!!.fileColors())
     }
 
     @Test

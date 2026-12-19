@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GridRulesTest {
-    private fun grid(stitches: String, colors: String = "0".repeat(stitches.length), names: List<String> = emptyList()) =
-        PaintedGrid(1, stitches.length, stitches, colors, names)
+    private fun grid(stitches: String, colors: String = "0".repeat(stitches.length), ids: List<Long> = emptyList()) =
+        PaintedGrid(1, stitches.length, stitches, colors, ids)
 
     @Test
     fun acceptsEveryStitchAndTheCrossEnds() = assertTrue(grid("0123456789ABCDE").hasValidCells())
@@ -17,16 +17,17 @@ class GridRulesTest {
     fun rejectsAStitchPastTheCrossEnds() = assertFalse(grid("0F").hasValidCells())
 
     @Test
-    fun rejectsAColorPastTheAddedColors() {
-        assertTrue(grid("00", "35", listOf("Navy", "Teal")).hasValidCells())
-        assertFalse(grid("00", "36", listOf("Navy", "Teal")).hasValidCells())
-        assertFalse(grid("0", "4").hasValidCells())
+    fun rejectsAColorTheGridDoesNotHave() {
+        assertTrue(grid("00", "12", listOf(5, 6)).hasValidCells())
+        assertFalse(grid("00", "13", listOf(5, 6)).hasValidCells())
+        assertFalse(grid("0", "1").hasValidCells())
     }
 
     @Test
-    fun rejectsTooManyAddedColors() {
-        val names = List(PaintedGrid.MAX_CUSTOM_COLORS + 1) { "Navy" }
-        assertFalse(grid("0", "0", names).hasValidCells())
+    fun rejectsTooManyColorsAndRepeatedOnes() {
+        assertTrue(grid("0", "Z", List(PaintedGrid.MAX_COLORS) { it + 1L }).hasValidCells())
+        assertFalse(grid("0", "0", List(PaintedGrid.MAX_COLORS + 1) { it + 1L }).hasValidCells())
+        assertFalse(grid("0", "0", listOf(5, 5)).hasValidCells())
     }
 
     @Test

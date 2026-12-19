@@ -6,7 +6,7 @@ import java.io.Serializable
 data class NewStep(
     val name: String,
     val type: StepType,
-    val color: String? = null,
+    val colorIds: String? = null,
     val targetRows: Int? = null,
     val stitchCount: Int? = null,
     val method: String? = null,
@@ -21,7 +21,7 @@ data class NewStep(
     val patternRepeats: Int? = null,
     val patternStitches: String? = null,
     val patternColors: String? = null,
-    val patternCustomColors: String? = null,
+    val patternColorIds: String? = null,
     val patternGuides: String? = null,
     val trackInCm: Boolean = false,
     val targetMm: Int? = null,
@@ -30,7 +30,7 @@ data class NewStep(
 fun Step.toNewStep() = NewStep(
     name = name,
     type = type,
-    color = color,
+    colorIds = colorIds,
     targetRows = targetRows,
     stitchCount = stitchCount,
     method = method,
@@ -45,7 +45,7 @@ fun Step.toNewStep() = NewStep(
     patternRepeats = patternRepeats,
     patternStitches = patternStitches,
     patternColors = patternColors,
-    patternCustomColors = patternCustomColors,
+    patternColorIds = patternColorIds,
     patternGuides = patternGuides,
     trackInCm = trackInCm,
     targetMm = targetMm,
@@ -56,7 +56,7 @@ fun NewStep.toStep(projectId: Long, partId: Long) = Step(
     partId = partId,
     name = name.trim(),
     type = type,
-    color = color,
+    colorIds = colorIds,
     targetRows = targetRows,
     stitchCount = stitchCount,
     method = method,
@@ -71,7 +71,7 @@ fun NewStep.toStep(projectId: Long, partId: Long) = Step(
     patternRepeats = patternRepeats,
     patternStitches = patternStitches,
     patternColors = patternColors,
-    patternCustomColors = patternCustomColors,
+    patternColorIds = patternColorIds,
     patternGuides = patternGuides,
     trackInCm = trackInCm,
     targetMm = targetMm,
@@ -101,3 +101,6 @@ data class NewPart(val name: String = "", val count: Int = 1, val steps: List<Ne
 /** This step redefined as [new], grid included, keeping its identity, its part and its position. */
 fun Step.withDefinition(new: NewStep): Step =
     new.toStep(projectId, partId).copy(id = id, position = position)
+
+/** See [NewStep.mapColors]. */
+fun Step.withColors(change: (Long) -> Long?): Step = withDefinition(toNewStep().mapColors(change))

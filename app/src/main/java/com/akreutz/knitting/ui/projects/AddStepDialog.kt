@@ -52,12 +52,14 @@ import com.akreutz.knitting.data.MAX_PATTERN_SIZE
 import com.akreutz.knitting.data.RowPattern
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.PaintedGrid
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.StepInput
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.mmToText
 import com.akreutz.knitting.data.textToMm
 import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.data.paintedGrid
+import com.akreutz.knitting.data.parseColorIds
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 
@@ -86,6 +88,8 @@ fun AddStepDialog(
     onConfirm: (NewStep) -> Unit,
     /** Set to edit an existing step: the form starts with its values. */
     initial: NewStep? = null,
+    /** The project's colors, which the step and its grid can use. */
+    colors: List<ProjectColor> = emptyList(),
     /** The project's other steps; the grids of the pattern steps among them can be copied. */
     otherSteps: List<NewStep> = emptyList(),
     @StringRes titleRes: Int = R.string.add_step_title,
@@ -94,7 +98,7 @@ fun AddStepDialog(
     val defaultName = stringResource(R.string.step_default_name, stepNumber)
     var name by rememberSaveable { mutableStateOf(initial?.name ?: defaultName) }
     var type by rememberSaveable { mutableStateOf(initial?.type ?: StepType.PlainRows) }
-    var color by rememberSaveable { mutableStateOf(initial?.color.orEmpty()) }
+    var colorIds by rememberSaveable { mutableStateOf(parseColorIds(initial?.colorIds)) }
     var targetRows by rememberSaveable { mutableStateOf(initial?.targetRows?.toString().orEmpty()) }
     var stitchCount by rememberSaveable { mutableStateOf(initial?.stitchCount?.toString().orEmpty()) }
     var method by rememberSaveable { mutableStateOf(initial?.method.orEmpty()) }
@@ -130,7 +134,7 @@ fun AddStepDialog(
     val newStep = StepInput(
         name = name,
         type = type,
-        color = color,
+        colorIds = colorIds,
         targetRows = rows,
         stitchCount = stitches,
         method = method,
@@ -152,6 +156,8 @@ fun AddStepDialog(
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     // A copied or imported grid that waits for the user to agree to overwriting what is painted.
     var pendingGrid by rememberSaveable { mutableStateOf<PaintedGrid?>(null) }
+    // An imported grid that waits for the user to say which of the project's colors its colors are.
+    var importedGrid by rememberSaveable { mutableStateOf<PaintedGrid?>(null) }
 
     fun useGrid(new: PaintedGrid) {
         gridRows = new.rows.toString()
@@ -187,14 +193,7 @@ fun AddStepDialog(
             StepTypeGrid(selected = type, onSelect = { type = it })
         }
         FormSection(stringResource(R.string.section_details)) {
-            OutlinedTextField(
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                value = color,
-                onValueChange = { color = it },
-                label = { Text(stringResource(R.string.step_color_optional)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            StepColorPicker(colors, colorIds, onChange = { colorIds = it })
             when (type) {
                 StepType.Pattern -> {
                     // Entered as "rows × columns", side by side.
@@ -334,7 +333,7 @@ fun AddStepDialog(
                             replaceGrid(source.paintedGrid() ?: blank)
                         })
                     }
-                    ImportGridButton(onImport = { replaceGrid(it) })
+                    ImportGridButton(onImport = { if (it.fileColors().isEmpty()) replaceGrid(it) else importedGrid = it })
                 }
                 if (gridSize != null) {
                     val (r, c) = gridSize
@@ -348,7 +347,8 @@ fun AddStepDialog(
                             columns = c,
                             storedStitches = fittedGrid?.storedStitches,
                             storedColors = fittedGrid?.storedColors,
-                            storedCustomColors = fittedGrid?.storedCustomColors,
+                            storedColorIds = fittedGrid?.storedColorIds,
+                            colors = colors,
                             storedGuides = fittedGrid?.storedGuides,
                             onCellsChange = { grid = it },
                             modifier = Modifier.padding(Spacing.md),
@@ -363,6 +363,18 @@ fun AddStepDialog(
                 }
             }
         }
+    }
+
+    importedGrid?.let { imported ->
+        FileColorsDialog(
+            fileColors = imported.fileColors(),
+            colors = colors,
+            onDismiss = { importedGrid = null },
+            onConfirm = { ids ->
+                importedGrid = null
+                replaceGrid(imported.withFileColors(ids))
+            },
+        )
     }
 
     pendingGrid?.let { new ->

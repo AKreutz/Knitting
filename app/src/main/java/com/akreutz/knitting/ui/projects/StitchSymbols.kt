@@ -15,14 +15,6 @@ import com.akreutz.knitting.R
 import com.akreutz.knitting.ui.theme.Cream
 import com.akreutz.knitting.ui.theme.Espresso
 
-/** Colors a pattern cell can be painted with. Index 0 is none; the stored colors are indices. */
-internal val PatternPalette = listOf(
-    null,
-    Color(0xFFB5493B),
-    Color(0xFFE0A526),
-    Color(0xFF6E8B5B),
-)
-
 /** Fills the cells that stand for no stitch, whatever their color. */
 private val NoStitchColor = Color(0xFFB8AB9C)
 

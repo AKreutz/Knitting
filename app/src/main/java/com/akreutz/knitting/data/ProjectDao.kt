@@ -21,6 +21,24 @@ interface ProjectDao {
     @Query("SELECT * FROM step_counters")
     fun observeAllCounters(): Flow<List<StepProgress>>
 
+    @Query("SELECT * FROM project_colors ORDER BY position, id")
+    fun observeAllColors(): Flow<List<ProjectColor>>
+
+    @Query("SELECT * FROM project_colors ORDER BY position, id")
+    suspend fun getAllColors(): List<ProjectColor>
+
+    @Query("SELECT * FROM project_colors WHERE projectId = :projectId ORDER BY position, id")
+    suspend fun getColors(projectId: Long): List<ProjectColor>
+
+    @Insert
+    suspend fun insertColor(color: ProjectColor): Long
+
+    @Query("UPDATE project_colors SET name = :name, role = :role, position = :position WHERE id = :id")
+    suspend fun updateColor(id: Long, name: String, role: String?, position: Int)
+
+    @Query("DELETE FROM project_colors WHERE id = :id")
+    suspend fun deleteColor(id: Long)
+
     @Query("SELECT * FROM projects ORDER BY id DESC")
     suspend fun getAll(): List<Project>
 

@@ -16,7 +16,16 @@ const TP = de ? {
   stepUp: 'Schritt nach oben', stepDown: 'Schritt nach unten', removeStep: 'Schritt entfernen',
   moveTo: 'Verschieben nach…', stepInvalid: 'Felder fehlen oder sind ungültig',
   defaultStep: n => 'Schritt ' + n,
-  stepName: 'Schrittname', type: 'Typ', color: 'Farbe (optional)',
+  stepName: 'Schrittname', type: 'Typ', stepColors: 'Farben (optional)',
+  colors: 'Farben', addColor: 'Farbe hinzufügen', colorShade: 'Farbton', colorHint: 'Farbton, z. B. „marine“',
+  colorRole: 'Name (optional)', colorRoleHint: 'Name in der Anleitung (optional)', roleTaken: 'Eine andere Farbe heißt schon so',
+  removeColor: name => name + ' entfernen', colorTaken: 'Das Projekt hat diesen Farbton schon',
+  noShade: 'Die App kennt diesen Farbton nicht, deshalb lassen sich Raster nicht damit ausmalen',
+  removeColorAsk: (name, n) => name + ' entfernen? Die Farbe wird in ' + n + (n === 1 ? ' Schritt' : ' Schritten') +
+    ' verwendet und dort entfernt. Rasterfelder in dieser Farbe haben dann keine Farbe.',
+  stepColorsEmpty: 'Füge dem Projekt Farben hinzu, um sie hier auszuwählen.',
+  colorsFull: n => 'Ein Projekt kann bis zu ' + n + ' Farben haben.',
+  copyTooMany: n => 'Nicht kopiert: Das Projekt hätte mehr als ' + n + ' Farben.',
   rows: 'Reihen', cols: 'Spalten', sizeHint: 'Bis zu 50 × 50',
   incCount: 'Anzahl der Zunahmen', decCount: 'Anzahl der Abnahmen', interval: 'Jede n-te Runde (optional)',
   incPattern: 'Zunahmemuster (optional)', decPattern: 'Abnahmemuster (optional)',
@@ -50,7 +59,16 @@ const TP = de ? {
   stepUp: 'Move step up', stepDown: 'Move step down', removeStep: 'Remove step',
   moveTo: 'Move to…', stepInvalid: 'Fields are missing or invalid',
   defaultStep: n => 'Step ' + n,
-  stepName: 'Step name', type: 'Type', color: 'Color (optional)',
+  stepName: 'Step name', type: 'Type', stepColors: 'Colors (optional)',
+  colors: 'Colors', addColor: 'Add color', colorShade: 'Shade', colorHint: 'Shade, such as “navy”',
+  colorRole: 'Name (optional)', colorRoleHint: 'Name in the instructions (optional)', roleTaken: 'Another color already has this name',
+  removeColor: name => 'Remove ' + name, colorTaken: 'The project already has this shade',
+  noShade: "The app doesn't know this shade, so grids can't be painted with it",
+  removeColorAsk: (name, n) => 'Remove ' + name + '? It is used in ' + n + (n === 1 ? ' step' : ' steps') +
+    ' and will be taken off ' + (n === 1 ? 'it' : 'them') + '. Grid cells in this color get no color.',
+  stepColorsEmpty: 'Add colors to the project to pick them here.',
+  colorsFull: n => 'A project can have up to ' + n + ' colors.',
+  copyTooMany: n => 'Not copied: the project would have more than ' + n + ' colors.',
   rows: 'Rows', cols: 'Columns', sizeHint: 'Up to 50 × 50',
   incCount: 'Number of increases', decCount: 'Number of decreases', interval: 'Every n-th round (optional)',
   incPattern: 'Increase pattern (optional)', decPattern: 'Decrease pattern (optional)',
@@ -152,7 +170,7 @@ const cmShown = t => t.replace('.', T.decimal);
 // A step as the form edits it; a step of the server's JSON, or a new one without an id.
 function formStep(s) {
   return {
-    k: nextKey++, id: s.id ?? null, name: s.name || '', type: s.type || 'PlainRows', color: text(s.color),
+    k: nextKey++, id: s.id ?? null, name: s.name || '', type: s.type || 'PlainRows', colorIds: s.colorIds || [],
     targetRows: text(s.targetRows), stitchCount: text(s.stitchCount), method: text(s.method), needleSize: text(s.needleSize),
     description: text(s.description), shapingCount: text(s.shapingCount), pattern: text(s.pattern),
     shapingInterval: text(s.shapingInterval), rowPattern: s.rowPattern || 'AllKnit',
@@ -171,15 +189,16 @@ const formPart = p => ({ k: nextKey++, id: p.id ?? null, name: p.name || '', cou
 
 function stepBody(s) {
   const body = {
-    id: s.id, name: s.name, type: s.type, color: s.color, targetRows: int(s.targetRows), stitchCount: int(s.stitchCount),
+    id: s.id, name: s.name, type: s.type, colorIds: s.colorIds, targetRows: int(s.targetRows), stitchCount: int(s.stitchCount),
     method: s.method, needleSize: s.needleSize, description: s.description, shapingCount: int(s.shapingCount),
     pattern: s.pattern, shapingInterval: int(s.shapingInterval), rowPattern: s.rowPattern,
     patternRows: int(s.patternRows), patternColumns: int(s.patternColumns), patternRepeats: int(s.patternRepeats),
     trackInCm: s.trackInCm, targetMm: textMm(s.cm)
   };
-  const g = sentGrid(s);
-  if (g) {
-    body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorNames: g.colorNames || [], guides: g.guides || [] };
+  const sent = sentGrid(s);
+  if (sent) {
+    const g = withoutUnusedColors(sent);
+    body.grid = { rows: g.rows, cols: g.cols, stitches: g.stitches, colors: g.colors, colorIds: g.colorIds, guides: g.guides || [] };
   }
   return body;
 }
@@ -198,6 +217,7 @@ function sentGrid(s) {
 
 const projectBody = e => ({
   id: e.id, revision: e.revision, name: e.name, description: e.description,
+  colors: e.colors.map(c => ({ id: c.id, name: c.name, role: (c.role || '').trim() || null })),
   parts: e.parts.map(p => ({ id: p.id, name: e.showParts ? p.name : '', count: p.count, steps: p.steps.map(stepBody) }))
 });
 
@@ -211,6 +231,8 @@ function editorState(data, hash) {
   const state = {
     hash, id: data ? data.id : null, revision: data ? data.revision : null,
     name: data ? data.name : '', description: data ? data.description || '' : '', parts,
+    // The project's colors, which the steps and grids refer to: [{ id, name, role, shade }], added ones with negative ids.
+    colors: data ? data.colors || [] : [], onColors: [],
     showParts: !onePiece, open: new Set(), marked: null, nameTouched: !!data,
     msg: null, saving: false, retry: false, copy: null, discarded: false
   };
@@ -256,7 +278,7 @@ function stepSummary(s) {
       s.trackInCm ? cm : amount(s.patternRepeats, T.units.Pattern));
   } else details.push(s.description.trim().split('\n')[0]);
   return [T.types[s.type], detailLine({
-    rowPattern: s.type === 'PlainRows' ? s.rowPattern : null, details: details.map(v => ({ v })), color: s.color.trim()
+    rowPattern: s.type === 'PlainRows' ? s.rowPattern : null, details: details.map(v => ({ v })), color: ed.colors.filter(c => s.colorIds.includes(c.id)).map(colorLabel).join(' / ')
   }, true)].filter(Boolean).join(' · ');
 }
 
@@ -267,7 +289,7 @@ function shownGrid(s) {
   const g = s.grid;
   if (!g) return { rows, cols, row: 0 };
   return {
-    rows, cols, row: 0, customColors: g.customColors || [],
+    rows, cols, row: 0, customColors: g.colorIds.map(id => (ed.colors.find(c => c.id === id) || { shade: null }).shade),
     stitches: resizeCells(g.stitches, g.rows, g.cols, rows, cols), colors: resizeCells(g.colors, g.rows, g.cols, rows, cols),
     guides: resizeGuides(g.guides, g.rows, g.cols, rows, cols)
   };
@@ -336,8 +358,9 @@ function renderEditor(focus) {
   const key = focus || (active && active.dataset ? active.dataset.f : null);
   let selection = null;
   if (!focus && key) try { if (typeof active.selectionStart === 'number') selection = [active.selectionStart, active.selectionEnd]; } catch (err) {}
+  ed.onColors = [];
   const root = el('div', 'ed');
-  root.append(projectFields(), partsView(), saveBar());
+  root.append(projectFields(), colorsView(), partsView(), saveBar());
   $('content').replaceChildren(root);
   freeze(ed.saving);
   if (key && !focusKey(key, selection)) {
@@ -381,6 +404,186 @@ function projectFields() {
   description.rows = 2;
   box.append(field(TP.name, name), field(TP.description, description));
   return box;
+}
+
+// ---- The project's colors ----
+// Names that differ only in case or spaces are the same color, as on the phone.
+const colorKey = name => name.trim().toLowerCase().replace(/\s+/g, ' ');
+const colorBad = c => !c.name.trim() || ed.colors.some(o => o !== c && colorKey(o.name) === colorKey(c.name));
+// Whether another color than c already has this role, what the instructions call a color. Blank is none.
+const roleTaken = (role, c, colors = ed.colors) => !!(role || '').trim() && colors.some(o => o !== c && colorKey(o.role || '') === colorKey(role));
+
+// The shades the app has by color key, once they are loaded.
+let knownShades = null;
+const shadeOf = name => (knownShades && knownShades.get(colorKey(name))) || null;
+
+// Loads the shades for the colors added and renamed here, which the phone has not seen yet, and the suggestions.
+function loadShades() {
+  if (knownShades) return;
+  yarnColors().then(list => {
+    if (!list.length || knownShades) return;
+    knownShades = new Map(list.map(c => [c.name, c.shade]));
+    const names = el('datalist');
+    names.id = 'yarnColorNames';
+    for (const c of list) names.append(new Option(c.name));
+    document.body.append(names);
+    if (!ed) return;
+    for (const c of ed.colors) c.shade = shadeOf(c.name);
+    renderEditor();
+  });
+}
+
+// The ids the project has for colors of another project or copied cells, by name. The ones it lacks are added, unless dry, with
+// their role if no color has it yet.
+// Null, with nothing added, when they would be too many.
+function adoptColors(colors, dry) {
+  const list = ed.colors.slice();
+  const ids = colors.map(color => {
+    let own = list.find(c => colorKey(c.name) === colorKey(color.name));
+    if (!own) {
+      own = { id: newColorId(list), name: color.name, role: roleTaken(color.role, null, list) ? null : color.role || null, shade: color.shade };
+      list.push(own);
+    }
+    return own.id;
+  });
+  if (list.length > ed.colors.length && list.length > GRID_CONST.MAX_COLORS) return null;
+  if (!dry) ed.colors = list;
+  return ids;
+}
+
+const newColorId = colors => Math.min(0, ...colors.map(c => c.id)) - 1;
+
+const usesColor = (s, id) => s.colorIds.includes(id) || (!!s.grid && usedColors(s.grid).includes(id));
+
+// Takes the color off the project, its steps and their grids, also in the grids' undo steps.
+function dropColor(id) {
+  const drop = g => g && mapGridColors(g, other => other === id ? null : other);
+  ed.colors = ed.colors.filter(c => c.id !== id);
+  for (const p of ed.parts) for (const s of p.steps) {
+    s.colorIds = s.colorIds.filter(other => other !== id);
+    s.grid = drop(s.grid);
+    s.loadedGrid = drop(s.loadedGrid);
+    if (!s.gridUi.history) continue;
+    s.gridUi.history.states = s.gridUi.history.states.map(drop);
+    s.gridUi.base = drop(s.gridUi.base);
+    s.gridUi.replace = s.gridUi.importing = null;
+  }
+}
+
+function colorsView() {
+  loadShades();
+  const box = el('section', 'edcolors');
+  box.append(el('h2', '', TP.colors));
+  const list = el('div', 'clrs'), marks = [];
+  const remark = () => marks.forEach(mark => mark());
+  for (const c of ed.colors) {
+    const row = el('div', 'clr'), place = el('span', 'place');
+    const ball = () => {
+      place.replaceChildren();
+      if (c.shade) { const b = yarnBall(c.shade); b.className = 'ball plain'; place.append(b); }
+      place.title = c.shade ? '' : TP.noShade;
+    };
+    ball();
+    const name = textInput(c.name, 'c' + c.id + '-name', input => {
+      c.name = input.value;
+      c.shade = shadeOf(c.name);
+      ball();
+      remark();
+      relabel();
+    });
+    const role = textInput(c.role || '', 'c' + c.id + '-role', input => {
+      c.role = input.value;
+      remark();
+      relabel();
+    });
+    role.autocomplete = 'off';
+    role.placeholder = TP.colorRole;
+    role.setAttribute('aria-label', TP.colorRole);
+    marks.push(() => { markBad(role, roleTaken(c.role, c)); role.title = roleTaken(c.role, c) ? TP.roleTaken : ''; });
+    // The steps show the name, the role and the shade.
+    const relabel = () => {
+      remove.title = TP.removeColor(colorLabel(c));
+      remove.setAttribute('aria-label', remove.title);
+      edited();
+      ed.onColors.forEach(update => update());
+    };
+    name.autocomplete = 'off';
+    name.setAttribute('aria-label', TP.colorShade);
+    name.setAttribute('list', 'yarnColorNames');
+    marks.push(() => markBad(name, colorBad(c)));
+    const remove = iconButton('close', TP.removeColor(colorLabel(c)), 'c' + c.id + '-remove', () => {
+      const used = ed.parts.flatMap(p => p.steps).filter(s => usesColor(s, c.id)).length;
+      if (used && !confirm(TP.removeColorAsk(colorLabel(c), used))) return;
+      dropColor(c.id);
+      edited();
+      renderEditor('addColorName');
+    });
+    row.append(place, name, role, remove);
+    list.append(row);
+  }
+  remark();
+  if (ed.colors.length) box.append(list);
+  if (ed.colors.length >= GRID_CONST.MAX_COLORS) {
+    box.append(el('p', 'hint', TP.colorsFull(GRID_CONST.MAX_COLORS)));
+    return box;
+  }
+  const form = el('form', 'clradd'), error = el('span', 'err');
+  error.setAttribute('role', 'alert');
+  const input = textInput('', 'addColorName', () => { error.textContent = ''; });
+  input.autocomplete = 'off';
+  input.placeholder = TP.colorHint;
+  input.setAttribute('aria-label', TP.colorShade);
+  input.setAttribute('list', 'yarnColorNames');
+  const role = textInput('', 'addColorRole', () => { error.textContent = ''; });
+  role.autocomplete = 'off';
+  role.placeholder = TP.colorRoleHint;
+  role.setAttribute('aria-label', TP.colorRole);
+  const add = el('button', 'tbtn', '+ ' + TP.addColor);
+  add.type = 'submit';
+  add.dataset.f = 'addColor';
+  form.onsubmit = e => {
+    e.preventDefault();
+    const typed = input.value.trim();
+    if (!typed) { input.focus(); return; }
+    if (ed.colors.some(c => colorKey(c.name) === colorKey(typed))) { error.textContent = TP.colorTaken; input.focus(); return; }
+    if (roleTaken(role.value, null)) { error.textContent = TP.roleTaken; role.focus(); return; }
+    ed.colors = ed.colors.concat({ id: newColorId(ed.colors), name: typed, role: role.value.trim() || null, shade: shadeOf(typed) });
+    edited();
+    renderEditor('addColorName');
+  };
+  form.append(input, role, add, error);
+  box.append(form);
+  return box;
+}
+
+// The project's colors as buttons, of which any number can be picked for the step.
+function stepColors(s, onchange) {
+  const wrap = el('div', 'fld wide'), picks = el('div', 'picks');
+  wrap.append(el('span', '', TP.stepColors), picks);
+  picks.setAttribute('role', 'group');
+  picks.setAttribute('aria-label', TP.stepColors);
+  const draw = () => {
+    picks.replaceChildren();
+    if (!ed.colors.length) picks.append(el('p', 'hint', TP.stepColorsEmpty));
+    for (const c of ed.colors) {
+      const b = el('button', 'pick');
+      b.type = 'button';
+      b.dataset.f = 's' + s.k + '-color' + c.id;
+      b.setAttribute('aria-pressed', s.colorIds.includes(c.id));
+      if (c.shade) { const dot = el('i', 'swatch'); dot.style.background = c.shade; b.append(dot); }
+      b.append(el('span', '', colorLabel(c)));
+      b.onclick = () => {
+        const on = !s.colorIds.includes(c.id);
+        s.colorIds = ed.colors.map(o => o.id).filter(id => id === c.id ? on : s.colorIds.includes(id));
+        b.setAttribute('aria-pressed', on);
+        onchange();
+      };
+      picks.append(b);
+    }
+  };
+  draw();
+  ed.onColors.push(draw);
+  return wrap;
 }
 
 // The Material icons of the app's form buttons.
@@ -562,6 +765,7 @@ function stepView(p, s, j) {
   };
   if (isOpen) row.append(stepFields(p, s, marks, update));
   update();
+  ed.onColors.push(update);
   return row;
 }
 
@@ -635,7 +839,7 @@ function stepFields(p, s, marks, update) {
     edited();
     renderEditor(k + 'type');
   }));
-  box.append(textField(TP.color, 'color'));
+  box.append(stepColors(s, changed));
   if (s.type === 'Pattern') {
     const size = el('div', 'size wide');
     size.append(numberField(TP.rows, 'patternRows'), el('span', 'times', '×'), numberField(TP.cols, 'patternColumns'));
@@ -678,7 +882,7 @@ function stepFields(p, s, marks, update) {
     } else if (s.type === 'Pattern') box.append(numberField(TP.repeats, 'patternRepeats'));
     else box.append(numberField(TP.targetRows, 'targetRows'));
   }
-  const gridBox = el('div', 'egrid wide');
+  const gridBox = el('div', 'egrid wide'), colorsDrawn = ed.colors.length;
   const drawGrid = () => {
     const g = shownGrid(s);
     gridBox.replaceChildren(el('h3', '', TP.grid));
@@ -690,15 +894,17 @@ function stepFields(p, s, marks, update) {
       const rows = int(s.patternRows), cols = int(s.patternColumns);
       // The grid as last painted, fitted to the fields; a new history starts when the size changed.
       mountGridEditor(gridBox, s.grid ? resizeGrid(s.grid, rows, cols) : emptyGrid(rows, cols), {
-        ui: s.gridUi, source: s.grid, label: TP.grid, colors: yarnColors, importText: importGrid,
+        ui: s.gridUi, source: s.grid, label: TP.grid, palette: () => ed.colors, adopt: adoptColors, importText: importGrid,
         copySources: () => copySources(s),
         onChange: grid => {
+          const added = ed.colors.length !== colorsDrawn;
           s.grid = grid;
           s.gridEdited = true;
           edited();
           // A copied or imported grid brings its size, and undoing it takes it back: the fields follow the history.
           const shown = s.gridUi.history.current;
-          if (shown.rows !== int(s.patternRows) || shown.cols !== int(s.patternColumns)) {
+          // Pasted cells may have added colors to the project, which the whole form shows.
+          if (added || shown.rows !== int(s.patternRows) || shown.cols !== int(s.patternColumns)) {
             s.patternRows = String(shown.rows);
             s.patternColumns = String(shown.cols);
             renderEditor(k + 'gridEdit');
@@ -721,6 +927,7 @@ function stepFields(p, s, marks, update) {
   };
   if (s.type === 'Pattern') {
     drawGrid();
+    ed.onColors.push(drawGrid);
     box.append(gridBox);
   }
 
@@ -728,7 +935,7 @@ function stepFields(p, s, marks, update) {
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.altKey) return;
     const target = e.target;
-    // The grid editor's own fields keep their Enter, such as adding a color.
+    // The grid editor's own fields keep their Enter.
     if (!target.matches('input, select, textarea') || target.closest('.gedit')) return;
     const add = e.ctrlKey || e.metaKey;
     if (target.tagName === 'TEXTAREA' && !add) return;
@@ -840,11 +1047,12 @@ async function saveProject() {
   if (!ed || ed.saving) return;
   ed.nameTouched = true;
   ed.marked = null;
-  // What the page can tell itself first: the project's and parts' names, then the steps in order.
-  if (!ed.name.trim() || ed.parts.some(partNameMissing)) {
+  // What the page can tell itself first: the project's, colors' and parts' names, then the steps in order.
+  const badColor = ed.colors.find(c => colorBad(c) || roleTaken(c.role, c));
+  if (!ed.name.trim() || badColor || ed.parts.some(partNameMissing)) {
     ed.msg = { text: TP.checkFields, error: true };
     const part = ed.parts.find(partNameMissing);
-    renderEditor(!ed.name.trim() ? 'name' : 'p' + part.k + '-name');
+    renderEditor(!ed.name.trim() ? 'name' : badColor ? 'c' + badColor.id + (colorBad(badColor) ? '-name' : '-role') : 'p' + part.k + '-name');
     return;
   }
   for (let i = 0; i < ed.parts.length; i++) {
@@ -945,14 +1153,29 @@ function copyPanel(p) {
   box.append(el('h3', '', TP.copyTitle));
   box.onkeydown = e => { if (e.key === 'Escape') { ed.copy = null; renderEditor('p' + p.k + '-copy'); } };
   const steps = [];
+  const error = el('p', 'err');
+  error.setAttribute('role', 'alert');
   // The list scrolls inside the panel, so Copy stays close to the ticked steps.
   const list = el('div', 'clist');
   if (panel.state === 'loading') box.append(el('p', 'hint', TP.loading));
   else if (panel.state === 'error') box.append(el('p', 'hint', T.offline));
   else if (!panel.projects.length) box.append(el('p', 'hint', TP.noSources));
   const copy = textButton(TP.copy, 'copyGo', () => {
-    const picked = steps.filter(s => panel.picked.has(s.id));
-    const added = picked.map(s => Object.assign(formStep(s), { id: null }));
+    const picked = steps.filter(({ s }) => panel.picked.has(s.id));
+    // The colors the steps use come with them.
+    const used = [...new Set(picked.flatMap(({ s, colors }) =>
+      colors.filter(c => (s.colorIds || []).includes(c.id) || (s.grid && usedColors(s.grid).includes(c.id)))))];
+    const ids = adoptColors(used, false);
+    if (!ids) { error.textContent = TP.copyTooMany(GRID_CONST.MAX_COLORS); return; }
+    // Every color of the phone has an id of its own, whatever its project.
+    const own = new Map(used.map((c, i) => [c.id, ids[i]]));
+    const added = picked.map(({ s }) => {
+      const copied = formStep(s);
+      copied.id = null;
+      copied.colorIds = copied.colorIds.map(id => own.get(id)).filter(id => id);
+      if (copied.grid) copied.grid = copied.loadedGrid = mapGridColors(copied.grid, id => own.get(id));
+      return copied;
+    });
     p.steps.push(...added);
     ed.copy = null;
     edited();
@@ -979,7 +1202,7 @@ function copyPanel(p) {
         name.append(el('small', '', T.types[s.type]));
         row.append(check, typeIcon(s.type), name);
         group.append(row);
-        steps.push(s);
+        steps.push({ s, colors: project.colors || [] });
       }
     });
     list.append(group);
@@ -988,7 +1211,7 @@ function copyPanel(p) {
   copy.disabled = !panel.picked.size;
   const buttons = el('div', 'cbuttons');
   buttons.append(textButton(TP.cancel, 'copyCancel', () => { ed.copy = null; renderEditor('p' + p.k + '-copy'); }), copy);
-  box.append(buttons);
+  box.append(error, buttons);
   return box;
 }
 

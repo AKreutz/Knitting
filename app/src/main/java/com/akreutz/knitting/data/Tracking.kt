@@ -12,7 +12,12 @@ data class TrackedPart(val part: Part, val copy: Int, val steps: List<TrackedSte
 }
 
 /** A project with every copy of every part, in order, and the part copy that is worked on now. */
-data class ProjectTracking(val project: Project, val parts: List<TrackedPart>) {
+data class ProjectTracking(
+    val project: Project,
+    val parts: List<TrackedPart>,
+    /** The project's colors in order, which its steps refer to. */
+    val colors: List<ProjectColor> = emptyList(),
+) {
     /**
      * The part copy the user picked, or else the first one that is not done, or the last one once all are; null only
      * for a project without parts.
@@ -33,7 +38,7 @@ data class ProjectTracking(val project: Project, val parts: List<TrackedPart>) {
 }
 
 /**
- * Builds the tracking of every project in [projects] from all [parts], [steps] and [counters]; parts and steps are put in
+ * Builds the tracking of every project in [projects] from all [parts], [steps], [counters] and [colors]; they are put in
  * their order, whatever order they come in.
  */
 fun trackProjects(
@@ -41,10 +46,12 @@ fun trackProjects(
     parts: List<Part>,
     steps: List<Step>,
     counters: List<StepProgress>,
+    colors: List<ProjectColor> = emptyList(),
 ): List<ProjectTracking> {
     val partsByProject = parts.groupBy { it.projectId }
     val stepsByPart = steps.groupBy { it.partId }
     val countersByKey = counters.associateBy { it.stepId to it.copy }
+    val colorsByProject = colors.groupBy { it.projectId }
     return projects.map { project ->
         val tracked = partsByProject[project.id].orEmpty()
             .sortedWith(compareBy({ it.position }, { it.id }))
@@ -54,6 +61,10 @@ fun trackProjects(
                     TrackedPart(part, copy, partSteps.map { trackedStep(it, copy, countersByKey[it.id to copy]) })
                 }
             }
-        ProjectTracking(project, tracked)
+        ProjectTracking(
+            project,
+            tracked,
+            colorsByProject[project.id].orEmpty().sortedWith(compareBy({ it.position }, { it.id })),
+        )
     }
 }

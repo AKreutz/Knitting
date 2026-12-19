@@ -58,7 +58,7 @@ Notes:
 
 - 0 = background/empty. 1, 2, 3 = up to three colors, numbered in order of first appearance (left to right, top to
   bottom). If the chart has more than three colors, stop and ask the user how to merge them.
-- Report which color got which digit; the app paints them with its own palette (red, yellow, green).
+- Report which color got which digit; on import the app asks which of the project's colors each digit stands for.
 
 ## Steps
 

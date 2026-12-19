@@ -21,7 +21,7 @@ object WebGrids {
 
     /**
      * Reads a grid file's [text] as the app's "Import from file" does: 200 with `{"rows","cols","stitches","colors",
-     * "colorNames":[],"guides":[]}` (files carry only the fixed colors and no guide lines), or 400 `{"error":"invalid"}`.
+     * "guides":[]}` (the colors are the file's numbers, 0 to 3; the page asks which of the project's colors they are), or 400 `{"error":"invalid"}`.
      */
     fun import(text: String): WebAnswer {
         val grid = parseGridLines(text.lines()) ?: return WebAnswer(400, """{"error":"invalid"}""")
@@ -30,7 +30,6 @@ object WebGrids {
             .put("cols", grid.columns)
             .put("stitches", grid.stitches)
             .put("colors", grid.colors)
-            .put("colorNames", JSONArray())
             .put("guides", JSONArray())
         return WebAnswer(200, json.toString())
     }

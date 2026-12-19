@@ -89,7 +89,7 @@ class GuideLinesTest {
         val body = """{"id":null,"revision":null,"name":"P","description":"","parts":[
             {"id":null,"name":"","count":1,"steps":[
             {"id":null,"name":"Motif","type":"Pattern","patternRows":2,"patternColumns":2,"patternRepeats":1,"trackInCm":false,
-             "grid":{"rows":2,"cols":2,"stitches":"0000","colors":"0000","colorNames":[],"guides":[[2,2,0,0]]}}]}]}"""
+             "grid":{"rows":2,"cols":2,"stitches":"0000","colors":"0000","colorIds":[],"guides":[[2,2,0,0]]}}]}]}"""
         val grid = ProjectProtocol.parseSave(body)!!.parts.single().steps.single().grid!!
         assertEquals(listOf(diagonal), grid.guides)
         assertNull(ProjectProtocol.parseSave(body.replace("[[2,2,0,0]]", "[[2,2,0]]")))

@@ -7,7 +7,7 @@ internal const val MAX_PATTERN_SIZE = 50
 data class StepInput(
     val name: String,
     val type: StepType,
-    val color: String? = null,
+    val colorIds: List<Long> = emptyList(),
     val targetRows: Int? = null,
     val stitchCount: Int? = null,
     val method: String? = null,
@@ -45,7 +45,7 @@ fun StepInput.toNewStep(grid: PaintedGrid?): NewStep? {
                 patternRepeats = if (trackInCm) null else length,
                 patternStitches = saved?.storedStitches,
                 patternColors = saved?.storedColors,
-                patternCustomColors = saved?.storedCustomColors,
+                patternColorIds = saved?.storedColorIds,
                 patternGuides = saved?.storedGuides,
                 trackInCm = trackInCm,
                 targetMm = if (trackInCm) length else null,
@@ -85,7 +85,7 @@ fun StepInput.toNewStep(grid: PaintedGrid?): NewStep? {
             )
         }
     }
-    return step.copy(color = color.trimmedOrNull())
+    return step.copy(colorIds = storeColorIds(colorIds))
 }
 
 /** Millimeters as the centimeter text the user edits, e.g. 25 -> "2.5". */
@@ -100,7 +100,7 @@ internal fun textToMm(text: String): Int? =
 internal fun Step.toStepInput(): StepInput = StepInput(
     name = name,
     type = type,
-    color = color,
+    colorIds = parseColorIds(colorIds),
     targetRows = targetRows,
     stitchCount = stitchCount,
     method = method,

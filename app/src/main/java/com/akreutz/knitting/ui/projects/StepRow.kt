@@ -49,6 +49,7 @@ import com.akreutz.knitting.R
 import com.akreutz.knitting.data.MM_PER_CM
 import com.akreutz.knitting.data.decrement
 import com.akreutz.knitting.data.increment
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedStep
@@ -68,6 +69,8 @@ internal fun StepRow(
     counter: TrackedStep?,
     onCountStep: ((TrackedStep, Int) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** The project's colors, which the step refers to. */
+    colors: List<ProjectColor> = emptyList(),
     /** Where this step sits in a tree of steps: a branch leads to it from a line along the left edge. */
     branch: StepBranch? = null,
 ) {
@@ -76,7 +79,7 @@ internal fun StepRow(
     val columns = step.patternColumns
     val hasGrid = step.type == StepType.Pattern && rows != null && columns != null
     val hasCounter = counter != null && step.progressTarget() != null
-    val shade = step.color?.let { yarnColorOrNull(it) }
+    val yarns = remember(step.colorIds, colors) { colors.yarns(step.colorIds) }
     val details = step.targetDetails() + step.detailItems()
     val description = details.firstOrNull { it.labelRes == null }
     val labeledDetails = details.filter { it.labelRes != null }
@@ -114,17 +117,15 @@ internal fun StepRow(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                 )
-                // A known color is shown as a dot beside the text; any other is written out after the type.
+                // Known colors are shown as yarn balls beside the text; if any is unknown, they are written out after the type.
                 Text(
-                    text = listOfNotNull(stringResource(step.type.labelRes()), step.color.takeIf { shade == null })
+                    text = listOfNotNull(stringResource(step.type.labelRes()), yarns.names().takeIf { !yarns.allShown() })
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (step.color != null && shade != null) {
-                YarnBall(shade, description = step.color, modifier = Modifier.padding(horizontal = Spacing.sm))
-            }
+            YarnBalls(yarns, modifier = Modifier.padding(horizontal = Spacing.sm))
             if (hasContent) {
                 ExpandChevron(expanded)
             }
@@ -153,7 +154,8 @@ internal fun StepRow(
                             columns = columns,
                             storedStitches = step.patternStitches,
                             storedColors = step.patternColors,
-                            storedCustomColors = step.patternCustomColors,
+                            storedColorIds = step.patternColorIds,
+                            colors = colors,
                             storedGuides = step.patternGuides,
                             modifier = Modifier.padding(Spacing.md),
                         )
@@ -224,9 +226,9 @@ internal fun Step.detailItems(): List<StepDetail> = when (type) {
     else -> emptyList()
 }
 
-/** The entered details and, unless [withColor] is off, the color in one line, for places with no room to label them. */
-internal fun Step.details(withColor: Boolean = true): String =
-    (detailItems().map { it.value } + listOfNotNull(color.takeIf { withColor })).joinToString(" · ")
+/** The entered details and the [colors] in one line, for places with no room to label them. */
+internal fun Step.details(colors: String?): String =
+    (detailItems().map { it.value } + listOfNotNull(colors)).joinToString(" · ")
 
 /** A step's labeled details as small chips that wrap onto further lines when they do not fit. */
 @OptIn(ExperimentalLayoutApi::class)

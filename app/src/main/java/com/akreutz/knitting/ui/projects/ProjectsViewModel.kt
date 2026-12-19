@@ -10,6 +10,7 @@ import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.NewPart
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.ProjectTracking
 import com.akreutz.knitting.data.Step
@@ -51,6 +52,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         .map { parts -> parts.groupBy { it.projectId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** The colors of every project in order, by project id. */
+    val colorsByProject: StateFlow<Map<Long, List<ProjectColor>>> = repository.colors
+        .map { colors -> colors.groupBy { it.projectId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** Every project's part copies with their counters, by project id. */
     val trackingByProject: StateFlow<Map<Long, ProjectTracking>> = counters.tracking
         .map { tracking -> tracking.associateBy { it.project.id } }
@@ -87,12 +93,13 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Saves the project form: [parts] are the final parts in order with their steps, [removedParts] and [removedSteps]
-     * the existing ones to delete.
+     * the existing ones to delete, and [colors] the final colors, which the steps refer to.
      */
     fun editProject(
         project: Project,
         name: String,
         description: String,
+        colors: List<ProjectColor>,
         parts: List<FormPart>,
         removedParts: List<Long>,
         removedSteps: List<Step>,
@@ -100,22 +107,26 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         onSaved: (Boolean) -> Unit,
     ) {
         viewModelScope.launch {
-            onSaved(repository.edit(project.id, name, description, parts, removedParts, removedSteps.map { it.id }, expectedRevision))
+            onSaved(
+                repository.edit(
+                    project.id, name, description, parts, removedParts, removedSteps.map { it.id }, expectedRevision, colors,
+                ),
+            )
         }
     }
 
-    /** Adds a new Created project named [name] with [project]'s description and a fresh copy of its parts and steps. */
+    /** Adds a new Created project named [name] with [project]'s description and a fresh copy of its colors, parts and steps. */
     fun duplicateProject(project: Project, name: String) {
         viewModelScope.launch { repository.duplicate(project.id, name) }
     }
 
-    /** Makes [others] parts of [project], which is then named [name]; see [com.akreutz.knitting.data.ProjectRepository.combine]. */
-    fun combineProjects(project: Project, others: List<Long>, name: String) {
-        viewModelScope.launch { repository.combine(project.id, others, name) }
+    /** Makes [others] parts of [project], which is then named [name]; [onDone] gets what [com.akreutz.knitting.data.ProjectRepository.combine] returns. */
+    fun combineProjects(project: Project, others: List<Long>, name: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch { onDone(repository.combine(project.id, others, name)) }
     }
 
-    fun addProject(name: String, description: String, parts: List<NewPart>) {
-        viewModelScope.launch { repository.addWithParts(name, description, parts) }
+    fun addProject(name: String, description: String, colors: List<ProjectColor>, parts: List<NewPart>) {
+        viewModelScope.launch { repository.addWithParts(name, description, parts, colors) }
     }
 
     private companion object {

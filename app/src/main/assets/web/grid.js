@@ -1,10 +1,9 @@
 'use strict';
 // Pattern grids in the browser, painted the way the app paints them.
 //
-// A grid is { rows, cols, stitches, colors, colorNames }, with one base-36 digit per cell, row by row from the top, as the
+// A grid is { rows, cols, stitches, colors, colorIds }, with one base-36 digit per cell, row by row from the top, as the
 // phone stores it. Stitches go from knit (0) to special (12), then the ends of a cross left (13) and right (14). Colors
-// are none (0), the three fixed ones and then the added colors, named in colorNames. A grid from the phone also has
-// customColors, the shades of its added colors, which follow colorNames wherever they change. Its guides are straight
+// are none (0) and then those of colorIds, the ids of colors of the project, from 1 on. Its guides are straight
 // lines over the cells, each [row, col, row, col] of the two cell corners it joins, counted from the top left (row 0 is the
 // top edge, row rows the bottom one), with the corner that comes first in reading order first.
 //
@@ -12,7 +11,7 @@
 
 const GRID_CONST = {
   CROSS_LEFT: 2, CROSS_RIGHT: 3, CROSS_LEFT_END: 13, CROSS_RIGHT_END: 14, MAX_STITCH: 14,
-  FIRST_CUSTOM_COLOR: 4, MAX_CUSTOM_COLORS: 32
+  MAX_COLORS: 35
 };
 
 // The largest grid file the phone reads, as MAX_IMPORT_BODY on the phone.
@@ -138,14 +137,57 @@ const contentCount = grid => paintedCount(grid) + (grid.guides || []).length;
 function gridToSend(grid, loaded, rows, cols) {
   const fit = g => rows >= 1 && cols >= 1 ? resizeGrid(g, rows, cols) : g;
   const g = fit(grid);
-  if (!loaded) return contentCount(g) === 0 && !(g.colorNames || []).length ? null : g;
+  if (!loaded) return contentCount(g) === 0 ? null : g;
   return sameCells(g, fit(loaded)) ? null : g;
 }
 
-// Whether two grids have the same cells, added colors and guide lines.
-const sameCells = (a, b) => a.stitches === b.stitches && a.colors === b.colors &&
-  JSON.stringify(a.colorNames || []) === JSON.stringify(b.colorNames || []) &&
+// The color id of each cell, 0 for none: the digits alone depend on the order of colorIds.
+const cellColors = grid => [...grid.colors].map(ch => (grid.colorIds || [])[digitOf(ch) - 1] || 0).join();
+
+// Whether two grids have the same cells and guide lines.
+const sameCells = (a, b) => a.stitches === b.stitches && cellColors(a) === cellColors(b) &&
   JSON.stringify(a.guides || []) === JSON.stringify(b.guides || []);
+
+// The digit the grid's cells have for the color id: 0 for no color (0), and for one the grid does not have.
+const colorDigit = (grid, id) => (grid.colorIds || []).indexOf(id) + 1;
+
+// The grid with each color replaced by what change gives for its id; cells of one it gives nothing for get no color.
+function mapGridColors(grid, change) {
+  const changed = (grid.colorIds || []).map(change), colorIds = [...new Set(changed.filter(id => id))];
+  const colors = [...grid.colors].map(ch => charOf(colorIds.indexOf(changed[digitOf(ch) - 1]) + 1)).join('');
+  return { ...grid, colors, colorIds };
+}
+
+// The ids of the colors the grid's cells have.
+const usedColors = grid => (grid.colorIds || []).filter((id, i) => grid.colors.includes(charOf(i + 1)));
+
+// The grid without the colors no cell has.
+function withoutUnusedColors(grid) {
+  const used = usedColors(grid);
+  return mapGridColors(grid, id => used.includes(id) ? id : null);
+}
+
+// The grid with the colors ids to paint with. When they are too many, colors no cell has go first, and null is returned
+// if that does not do.
+function withColorIds(grid, ids) {
+  const missing = g => ids.filter(id => !(g.colorIds || []).includes(id));
+  const fits = g => (g.colorIds || []).length + missing(g).length <= GRID_CONST.MAX_COLORS;
+  const g = fits(grid) ? grid : withoutUnusedColors(grid);
+  return fits(g) ? { ...g, colorIds: (g.colorIds || []).concat(missing(g)) } : null;
+}
+
+// As withColorIds, with as many of the colors as fit.
+function withPalette(grid, ids) {
+  for (const id of ids) grid = withColorIds(grid, [id]) || grid;
+  return grid;
+}
+
+// A project color where it is picked, such as "Background · Navy": with its role in the instructions, if it has one.
+const colorLabel = c => [c.role, c.name].map(text => (text || '').trim()).filter(Boolean).join(' · ');
+
+// The grid read from a file, whose color digits are the file's numbers, with the project color ids[n] for number n; none
+// for one that is missing or 0.
+const withFileColors = (read, ids) => withoutUnusedColors(mapGridColors({ ...read, colorIds: [1, 2, 3] }, n => ids[n] || null));
 
 // A list loaded at most once: load() resolves to the list, or to null when it could not be had (the PIN was asked
 // for), which is not kept, so the next call tries again, as after a failure. Until then the list is empty.
@@ -179,14 +221,16 @@ class GridHistory {
 }
 
 // ---- The editor ----
-// Everything below uses the page: el, svgEl, PALETTE, patternGrid and stitchIcon from index.html.
+// Everything below uses the page: el, svgEl, patternGrid and stitchIcon from index.html.
 
 const TG = document.documentElement.lang === 'de' ? {
   edit: 'Bearbeiten', done: 'Fertig', layer: 'Ebene', stitches: 'Maschen', colors: 'Farben', guides: 'Hilfslinien',
   guideHint: 'Von Ecke zu Ecke ziehen, um eine Linie zu zeichnen. Auf eine Linie klicken, um sie zu entfernen.',
   undo: 'Rückgängig', redo: 'Wiederholen', noColor: 'Keine Farbe', color: n => 'Farbe ' + n,
-  addColor: 'Farbe hinzufügen', colorName: 'Farbe', colorHint: 'Zum Beispiel „marine“ oder „hellgrün“',
-  add: 'Hinzufügen', unknownColor: 'Diese Farbe ist nicht bekannt',
+  colorsEmpty: 'Füge dem Projekt Farben hinzu, deren Farbton die App kennt, um damit zu malen.',
+  fileColors: 'Welche Farben des Projekts sind die Farben in der Datei?',
+  fileColorsNone: 'Das Projekt hat noch keine Farben zum Malen, deshalb wird das Raster ohne Farben importiert.',
+  importGo: 'Importieren', cancel: 'Abbrechen',
   copyFrom: 'Raster kopieren von…', importFile: 'Aus Datei importieren…', importFailed: 'Das ist keine gültige Rasterdatei',
   replace: 'Raster ersetzen? Die ausgefüllten Felder und Hilfslinien werden überschrieben.',
   stitchNames: ['Rechts', 'Links', 'Nach links kreuzen', 'Nach rechts kreuzen', 'Umschlag',
@@ -196,8 +240,10 @@ const TG = document.documentElement.lang === 'de' ? {
   edit: 'Edit', done: 'Done', layer: 'Layer', stitches: 'Stitches', colors: 'Colors', guides: 'Guide lines',
   guideHint: 'Drag from corner to corner to draw a line. Click a line to remove it.',
   undo: 'Undo', redo: 'Redo', noColor: 'No color', color: n => 'Color ' + n,
-  addColor: 'Add color', colorName: 'Color', colorHint: 'For example “navy” or “light green”',
-  add: 'Add', unknownColor: "This color isn't known",
+  colorsEmpty: 'Add colors the app knows a shade for to the project to paint with them.',
+  fileColors: "Which of the project's colors are the colors in the file?",
+  fileColorsNone: 'The project has no colors to paint with yet, so the grid is imported without colors.',
+  importGo: 'Import', cancel: 'Cancel',
   copyFrom: 'Copy grid from…', importFile: 'Import from file…', importFailed: "That file isn't a valid grid",
   replace: 'Replace grid? The painted cells and guide lines will be overwritten.',
   stitchNames: ['Knit', 'Purl', 'Cross left', 'Cross right', 'Yarn over', 'SSK (slip, slip, knit)',
@@ -209,7 +255,7 @@ const sameSize = (a, b) => a.rows === b.rows && a.cols === b.cols;
 
 // An empty grid of rows × cols: knit cells without a color, and no guide lines.
 const emptyGrid = (rows, cols) => ({
-  rows, cols, stitches: '0'.repeat(rows * cols), colors: '0'.repeat(rows * cols), colorNames: [], customColors: [], guides: []
+  rows, cols, stitches: '0'.repeat(rows * cols), colors: '0'.repeat(rows * cols), colorIds: [], guides: []
 });
 
 /*
@@ -220,8 +266,10 @@ const emptyGrid = (rows, cols) => ({
  * starts a new history; a grid of another size from the history itself (a copy, an import, or undoing one) reaches
  * onChange like any other, and the caller sets its size fields to it.
  *
- * The phone answers what only it knows through three more options: colors() resolves to the yarn colors it has a shade
- * for, [{ name, shade }] with lower-case names; importText(text) resolves to the grid read from a file, or null; and
+ * The project's colors come through two more options: palette() lists them, [{ id, name, role, shade }], the shade null for a
+ * name the app knows none for, which can't be painted with; and adopt(colors, dry) gives the ids the project has for
+ * colors copied from a grid, adding to the project the ones it lacks (unless dry), or null when those would be too many.
+ * importText(text) resolves to the grid the phone reads from a file, its colors still the file's numbers, or null; and
  * copySources() lists the grids this one can be copied from, [{ label, grid }].
  */
 function mountGridEditor(box, grid, options) {
@@ -233,7 +281,15 @@ function mountGridEditor(box, grid, options) {
     ui.selection = ui.floating = null;
   }
   ui.layer = ui.layer || 'stitches';
-  ui.tool = ui.tool || { stitches: 1, colors: 1 };
+  // The colors to paint with: the project's that have a shade. Every grid of the history gets them, so each has a digit
+  // for them; the cells stay as they are. The color tool is a color's id, or 0 for no color.
+  const paints = () => options.palette().filter(c => c.shade);
+  const painted = g => withPalette(g, paints().map(c => c.id));
+  ui.history.states = ui.history.states.map(painted);
+  ui.tool = ui.tool || { stitches: 1 };
+  // While there are none, no color is the tool for want of another, so the first color added becomes it.
+  if (ui.noPaints || (ui.tool.colors !== 0 && !paints().some(c => c.id === ui.tool.colors))) ui.tool.colors = (paints()[0] || { id: 0 }).id;
+  ui.noPaints = !paints().length;
   ui.mode = ui.mode || 'paint';
   ui.mirror = ui.mirror || { v: null, h: null };
   ui.selection = ui.selection || null;
@@ -252,10 +308,16 @@ function mountGridEditor(box, grid, options) {
   box.append(root);
   let shown = ui.history.current, stroke = null, frame = 0, view = null, mirrorDrag = null;
 
+  // The grid with the shades of its colors, as patternGrid takes it.
+  const shaded = g => {
+    const palette = options.palette();
+    return { ...g, customColors: (g.colorIds || []).map(id => (palette.find(c => c.id === id) || { shade: null }).shade) };
+  };
+
   // Draws the whole grid, with its color dots.
   const draw = g => {
     shown = g;
-    view = patternGrid(Object.assign({}, g, { row: 0, customColors: g.customColors || [] }));
+    view = patternGrid(Object.assign(shaded(g), { row: 0 }));
     paint.replaceChildren(view);
     const svg = view.querySelector('svg');
     // Room for the mirror lines' handles, off the cells and the numbers: a strip below the column numbers and one right
@@ -297,7 +359,7 @@ function mountGridEditor(box, grid, options) {
   const schedule = (g, whole) => {
     shown = g;
     if (whole) { if (frame) cancelAnimationFrame(frame); frame = 0; draw(g); return; }
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; view.update(shown); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; view.update(shaded(shown)); });
   };
   const changed = () => {
     const h = ui.history;
@@ -313,8 +375,9 @@ function mountGridEditor(box, grid, options) {
   };
   const say = text => { message.textContent = text; };
 
-  // A whole new grid as one undo step: a copy, an import or an added color.
+  // A whole new grid as one undo step: a copy or an import.
   function replaceWith(g) {
+    g = painted(g);
     ui.selection = null;
     ui.history.push(g);
     schedule(g, true);
@@ -370,8 +433,9 @@ function mountGridEditor(box, grid, options) {
   const colorTools = {
     ui,
     grid: () => ui.history.current,
-    value: () => ui.tool.colors,
-    pick: value => { ui.tool.colors = value; renderTools(); },
+    value: () => colorDigit(ui.history.current, ui.tool.colors),
+    pick: value => { ui.tool.colors = ui.history.current.colorIds[value - 1] || 0; renderTools(); },
+    adopt: colors => options.adopt(colors, false),
     say: text => say(text)
   };
 
@@ -530,16 +594,16 @@ function mountGridEditor(box, grid, options) {
     schedule(g, true);
     changed();
   }
-  function copySelection() { if (ui.selection) colorClipboard = clipOf(ui.history.current, ui.selection); }
+  function copySelection() { if (ui.selection) colorClipboard = clipOf(ui.history.current, ui.selection, options.palette()); }
   function clearSelection() { if (ui.selection) commit(clearBox(ui.history.current, ui.selection)); }
-  // Ctrl+V: the copied cells float under the pointer in Select until a click places them. Refused at once when their
-  // added colors would not fit.
+  // Ctrl+V: the copied cells float under the pointer in Select until a click places them, which adds
+  // the colors the project lacks. Refused at once when those would be too many.
   function startPaste() {
     const clip = colorClipboard;
     if (!clip) return;
-    if (!mergeColors(ui.history.current, clip.block, clip.names, clip.shades)) { say(TC.tooManyColors); return; }
+    if (!mergeColors(ui.history.current, clip.block, clip.colors, colors => options.adopt(colors, true))) { say(TC.tooManyColors); return; }
     const s = ui.selection;
-    ui.floating = { block: clip.block, names: clip.names, shades: clip.shades, at: ui.hover || (s ? [s.top, s.left] : [0, 0]) };
+    ui.floating = { block: clip.block, colors: clip.colors, at: ui.hover || (s ? [s.top, s.left] : [0, 0]) };
     ui.mode = 'select';
     renderTools();
   }
@@ -680,15 +744,11 @@ function mountGridEditor(box, grid, options) {
     } else if (ui.layer === 'stitches') {
       row(...TG.stitchNames.map((name, v) => toolButton([stitchIcon(v)], name, ui.tool.stitches === v, () => pick(v), 'tool-' + v)));
     } else {
-      const g = ui.history.current;
-      const shades = PALETTE.concat(g.customColors || []);
       const r = row(toolButton([swatch(null), el('span', '', TG.noColor)], TG.noColor, ui.tool.colors === 0, () => pick(0), 'tool-0'));
-      for (let v = 1; v < shades.length; v++) {
-        const name = v < GRID_CONST.FIRST_CUSTOM_COLOR ? TG.color(v) : (g.colorNames || [])[v - GRID_CONST.FIRST_CUSTOM_COLOR];
-        r.append(toolButton([swatch(shades[v]), el('span', '', name)], name, ui.tool.colors === v, () => pick(v), 'tool-' + v));
+      for (const color of paints()) {
+        const { id, shade } = color, name = colorLabel(color);
+        r.append(toolButton([swatch(shade), el('span', '', name)], name, ui.tool.colors === id, () => pick(id), 'tool-' + id));
       }
-      // A color that is gone after an undo is no tool any more.
-      if (ui.tool.colors >= shades.length) ui.tool.colors = 1;
       r.append(el('span', 'gsep'), action(TC.replace, 'replace', () => {
         ui.replace = ui.replace ? null : { from: ui.tool.colors, to: 0 };
         renderTools();
@@ -696,7 +756,8 @@ function mountGridEditor(box, grid, options) {
         if (from) from.focus();
       }, true));
       if (ui.replace) tools.append(replaceRow());
-      row(el('span', 'ghint', ui.mode === 'select' ? TC.selectHint : TC.hint));
+      const hint = !paints().length ? TG.colorsEmpty : ui.mode === 'select' ? TC.selectHint : TC.hint;
+      row(el('span', 'ghint', hint));
     }
     if (focused) {
       const again = tools.querySelector('[data-g="' + focused + '"]');
@@ -706,84 +767,68 @@ function mountGridEditor(box, grid, options) {
     showOverlay();
   }
 
+  // A select of no color (0) and colors; set gets the id picked.
+  function colorSelect(label, key, colors, value, set) {
+    const select = el('select');
+    select.setAttribute('aria-label', label);
+    select.dataset.g = key;
+    for (const c of [{ id: 0, name: TG.noColor }].concat(colors)) select.append(new Option(colorLabel(c), String(c.id)));
+    select.value = String(value);
+    select.onchange = () => set(Number(select.value));
+    return select;
+  }
+
+  // Asks which of the project's colors each number the read file uses stands for, then replaces the grid with it. They
+  // start out as the project's colors in order.
+  function importRow() {
+    const { read, ids } = ui.importing, row = el('div', 'greplace gimport');
+    row.append(el('span', '', paints().length ? TG.fileColors : TG.fileColorsNone));
+    for (const n of Object.keys(ids)) {
+      const label = el('label', '', TG.color(n) + ' ');
+      label.append(colorSelect(TG.color(n), 'import-' + n, paints(), ids[n], id => { ids[n] = id; }));
+      row.append(label);
+    }
+    const button = (label, key, onclick) => {
+      const b = el('button', 'tbtn', label);
+      b.type = 'button';
+      b.dataset.g = key;
+      b.onclick = onclick;
+      return b;
+    };
+    const close = () => { ui.importing = null; renderActions(); };
+    row.append(
+      button(TG.importGo, 'import-go', () => { if (mayReplace()) { close(); replaceWith(withFileColors(read, ids)); } }),
+      button(TG.cancel, 'import-cancel', close));
+    return row;
+  }
+
   // Replace all: every cell of one color gets another, in the selection or else the whole grid, as one undo step.
   function replaceRow() {
     const g = ui.history.current, r = ui.replace, row = el('div', 'greplace');
-    const names = [TG.noColor, TG.color(1), TG.color(2), TG.color(3)].concat(g.colorNames || []);
-    // A color that is gone after an undo is no choice any more.
-    if (r.from >= names.length) r.from = 0;
-    if (r.to >= names.length) r.to = 0;
-    const picker = (label, key, value, set) => {
-      const select = el('select');
-      select.setAttribute('aria-label', label);
-      select.dataset.g = key;
-      names.forEach((name, v) => select.append(new Option(name, String(v))));
-      select.value = String(value);
-      select.onchange = () => set(Number(select.value));
-      return select;
-    };
+    // Cells can also have a color without a shade, when the project's color was renamed.
+    const from = options.palette().filter(c => colorDigit(g, c.id));
     const go = el('button', 'tbtn', TC.replaceGo);
     go.type = 'button';
     go.dataset.g = 'replace-go';
     go.onclick = () => {
-      const g = replaceColor(ui.history.current, r.from, r.to, ui.selection);
+      const done = replaceColor(ui.history.current, colorDigit(g, r.from), colorDigit(g, r.to), ui.selection);
       ui.replace = null;
-      commit(g);
+      commit(done);
       renderTools();
     };
     const cancel = el('button', 'tbtn', TC.cancel);
     cancel.type = 'button';
     cancel.dataset.g = 'replace-cancel';
     cancel.onclick = () => { ui.replace = null; renderTools(); };
-    row.append(el('span', '', TC.replaceFrom), picker(TC.replaceFrom, 'replace-from', r.from, v => { r.from = v; }),
-      el('span', '', TC.replaceTo), picker(TC.replaceTo, 'replace-to', r.to, v => { r.to = v; }),
+    row.append(el('span', '', TC.replaceFrom), colorSelect(TC.replaceFrom, 'replace-from', from, r.from, v => { r.from = v; }),
+      el('span', '', TC.replaceTo), colorSelect(TC.replaceTo, 'replace-to', paints(), r.to, v => { r.to = v; }),
       el('span', 'ghint', TC.replaceWhere(ui.selection)), go, cancel);
     return row;
   }
 
   function renderActions() {
     actions.replaceChildren();
-    // Add color: a name the phone has a shade for, suggested while typing.
-    const g = ui.history.current;
-    const form = el('form', 'gadd');
-    const input = el('input');
-    input.type = 'text';
-    input.placeholder = TG.colorHint;
-    input.setAttribute('aria-label', TG.colorName);
-    input.setAttribute('list', 'yarnColorNames');
-    input.dataset.g = 'colorName';
-    const full = (g.colorNames || []).length >= GRID_CONST.MAX_CUSTOM_COLORS;
-    const add = el('button', 'tbtn', TG.addColor);
-    add.type = 'submit';
-    add.dataset.g = 'addColor';
-    input.disabled = add.disabled = full;
-    form.append(input, add);
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const typed = input.value.trim();
-      if (!typed) return;
-      const key = typed.toLowerCase().replace(/\s+/g, ' ');
-      const known = (await options.colors()).find(c => c.name === key);
-      if (!known) { say(TG.unknownColor); input.focus(); return; }
-      const now = ui.history.current;
-      if ((now.colorNames || []).length >= GRID_CONST.MAX_CUSTOM_COLORS) return;
-      const names = (now.colorNames || []).concat(typed);
-      replaceWith(Object.assign({}, now, { colorNames: names, customColors: (now.customColors || []).concat(known.shade) }));
-      // The new color is the one to paint with.
-      ui.layer = 'colors';
-      ui.tool.colors = GRID_CONST.FIRST_CUSTOM_COLOR + names.length - 1;
-      renderTools();
-      input.value = '';
-    };
-    options.colors().then(list => {
-      if (!list.length || document.getElementById('yarnColorNames')) return;
-      const datalist = el('datalist');
-      datalist.id = 'yarnColorNames';
-      for (const c of list) datalist.append(new Option(c.name));
-      document.body.append(datalist);
-    }, () => {});
-
-    // Copy grid from another pattern step, size and added colors included. The other steps change while this editor is
+    // Copy grid from another pattern step, size and colors included. The other steps change while this editor is
     // open, so the list is made again whenever it is about to open, and the grid is taken as it is when picked.
     const copy = el('select', 'gcopy');
     copy.setAttribute('aria-label', TG.copyFrom);
@@ -822,12 +867,20 @@ function mountGridEditor(box, grid, options) {
         if (chosen.size <= GRID_MAX_IMPORT) read = await options.importText(await chosen.text());
       } catch (e) { read = null; }
       if (!read) { say(TG.importFailed); return; }
-      if (!mayReplace()) return;
-      replaceWith({
-        rows: read.rows, cols: read.cols, stitches: read.stitches, colors: read.colors, colorNames: [], customColors: [], guides: []
-      });
+      const plain = { rows: read.rows, cols: read.cols, stitches: read.stitches, colors: read.colors, guides: [] };
+      const numbers = [1, 2, 3].filter(n => read.colors.includes(String(n)));
+      if (!numbers.length) {
+        if (mayReplace()) replaceWith({ ...plain, colorIds: [] });
+        return;
+      }
+      say('');
+      ui.importing = { read: plain, ids: {} };
+      for (const n of numbers) ui.importing.ids[n] = (paints()[n - 1] || { id: 0 }).id;
+      renderActions();
+      actions.querySelector('[data-g=import-' + numbers[0] + ']').focus();
     };
-    actions.append(form, copy, pickFile, file);
+    actions.append(copy, pickFile, file);
+    if (ui.importing) actions.append(importRow());
   }
 
   renderTools();

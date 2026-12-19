@@ -1,12 +1,17 @@
 package com.akreutz.knitting
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.akreutz.knitting.data.KnittingDatabase
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectStatus
+import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
@@ -117,7 +123,11 @@ class MigrationTest {
             assertEquals(Triple(2, 2, 5), Triple(cable.patternRows, cable.patternColumns, cable.patternRepeats))
             for (motif in listOf(colorwork, untyped)) {
                 assertEquals(null to "3210", motif.patternStitches to motif.patternColors)
-                assertEquals("Red", motif.color)
+                // The step's Red is also the grid's fixed red; the grid's other fixed colors were added.
+                val colors = dao.getColors(7)
+                assertEquals(listOf("Red", "Yellow", "Green"), colors.map { it.name })
+                assertEquals("${colors[0].id}", motif.colorIds)
+                assertEquals(colors.joinToString(",") { "${it.id}" }, motif.patternColorIds)
                 assertEquals(2 to 1, counters(motif.id))
             }
             assertEquals(9 to 0, counters(body.id))
@@ -127,6 +137,92 @@ class MigrationTest {
         } finally {
             db.close()
         }
+    }
+
+    /** The steps of project 7 of a database of version 27 after upgrading it, with the project's colors. */
+    private fun upgradedColors(vararg steps: OldStep): Pair<List<ProjectColor>, List<Step>> = runBlocking {
+        val file = context.getDatabasePath("knitting.db")
+        file.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            // The tables as Room exported them for that version.
+            val schema = JSONObject(File("schemas/com.akreutz.knitting.data.KnittingDatabase/27.json").readText())
+            val entities = schema.getJSONObject("database").getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val indices = entity.optJSONArray("indices")
+                val statements = listOf(entity.getString("createSql")) +
+                    List(indices?.length() ?: 0) { indices!!.getJSONObject(it).getString("createSql") }
+                statements.forEach { db.execSQL(it.replace("\${TABLE_NAME}", entity.getString("tableName"))) }
+            }
+            db.execSQL("INSERT INTO projects (id, name, status) VALUES (7, 'Scarf', 'InProgress')")
+            db.execSQL("INSERT INTO parts (id, projectId, name, count, position) VALUES (2, 7, '', 1, 0)")
+            steps.forEachIndexed { index, step ->
+                val values = ContentValues().apply {
+                    put("id", 20L + index); put("projectId", 7); put("partId", 2); put("name", "s$index")
+                    put("type", "Pattern"); put("color", step.color); put("position", index)
+                    put("patternRows", 1); put("patternColumns", step.cells?.length); put("patternRepeats", 1)
+                    put("patternColors", step.cells); put("patternCustomColors", step.custom); put("patternGuides", "0,0,1,1")
+                }
+                db.insertOrThrow("steps", null, values)
+                db.execSQL("INSERT INTO step_counters (stepId, copy, progress, patternRow) VALUES (${20 + index}, 0, ${index + 1}, 0)")
+            }
+            db.version = 27
+        }
+        val db = KnittingDatabase.build(context)
+        try {
+            val dao = db.projectDao()
+            val migrated = dao.getSteps(7)
+            assertEquals(steps.indices.map { it + 1 }, migrated.map { dao.getCounter(it.id, 0)?.progress })
+            assertEquals(steps.map { "0,0,1,1" }, migrated.map { it.patternGuides })
+            dao.getColors(7) to migrated
+        } finally {
+            db.close()
+        }
+    }
+
+    private class OldStep(val color: String?, val cells: String? = null, val custom: String? = null)
+
+    private fun List<ProjectColor>.ids(vararg names: String) = names.joinToString(",") { name -> "${single { it.name == name }.id}" }
+
+    @Test
+    fun colorsOfStepsAndGridsBecomeTheProjects() {
+        val (colors, steps) = upgradedColors(
+            OldStep(" Navy / Cream"),
+            // Navy again, in another spelling, and a grid with an unused color, a named one and the fixed yellow and red.
+            OldStep("navy,", cells = "05210", custom = "Unused\nTeal"),
+            OldStep(null, cells = "4401", custom = "TEAL"),
+            OldStep("Rot & Navy"),
+        )
+        // Names typed for steps, then those of the grids, then fixed colors; Rot has the fixed red's shade.
+        assertEquals(listOf("Navy", "Cream", "Rot", "Teal", "Yellow"), colors.map { it.name })
+        assertEquals(listOf(0, 1, 2, 3, 4), colors.map { it.position })
+        assertEquals(listOf(colors.ids("Navy", "Cream"), colors.ids("Navy"), null, colors.ids("Rot", "Navy")), steps.map { it.colorIds })
+        assertEquals("03210" to colors.ids("Rot", "Yellow", "Teal"), steps[1].patternColors to steps[1].patternColorIds)
+        assertEquals("2201" to colors.ids("Rot", "Teal"), steps[2].patternColors to steps[2].patternColorIds)
+        assertNull(steps[0].patternColorIds)
+    }
+
+    @Test
+    fun aGridColorNamedLikeAFixedOneIsMergedWithIt() {
+        val (colors, steps) = upgradedColors(OldStep("Red", cells = "1441", custom = "rot"), OldStep(null, cells = "22", custom = "gelb"))
+        // Each name is kept, and the fixed red is the first of the two reds.
+        assertEquals(listOf("Red", "rot", "Yellow"), colors.map { it.name })
+        assertEquals("1221" to colors.ids("Red", "rot"), steps[0].patternColors to steps[0].patternColorIds)
+        assertEquals("11" to colors.ids("Yellow"), steps[1].patternColors to steps[1].patternColorIds)
+    }
+
+    @Test
+    @Config(qualifiers = "de")
+    fun fixedColorsGetGermanNamesInTheGermanApp() {
+        val (colors, _) = upgradedColors(OldStep(null, cells = "123"))
+        assertEquals(listOf("Rot", "Gelb", "Grün"), colors.map { it.name })
+    }
+
+    @Test
+    fun aDatabaseWithoutColorsGetsNone() {
+        val (colors, steps) = upgradedColors(OldStep(null), OldStep(" / ", cells = "00"))
+        assertEquals(emptyList<ProjectColor>(), colors)
+        assertEquals(listOf(null, null), steps.map { it.colorIds })
     }
 
     @Test

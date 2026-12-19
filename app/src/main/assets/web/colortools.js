@@ -149,26 +149,16 @@ function placeBlock(grid, block, top, left, opaque, mirror) {
   return { ...grid, colors: setCells(grid.colors, [...images]) };
 }
 
-// The block's colors numbered for the grid, with the grid's added colors and those of the block it lacks: names and
-// shades are the added colors the block's numbers refer to. A color the grid has under the same name, case ignored, is
-// that one. Null when the grid would get more than MAX_CUSTOM_COLORS. Returns { colors, names, shades }.
-function mergeColors(grid, block, names, shades) {
-  const gridNames = (grid.colorNames || []).slice(), gridShades = (grid.customColors || []).slice(), to = new Map();
-  const used = [...new Set(block.colors)].map(digitOf).sort((a, b) => a - b);
-  for (const v of used) {
-    if (v < GRID_CONST.FIRST_CUSTOM_COLOR) { to.set(v, v); continue; }
-    const name = names[v - GRID_CONST.FIRST_CUSTOM_COLOR];
-    let i = gridNames.findIndex(n => n.toLowerCase() === name.toLowerCase());
-    if (i < 0) {
-      if (gridNames.length >= GRID_CONST.MAX_CUSTOM_COLORS) return null;
-      gridNames.push(name);
-      gridShades.push(shades[v - GRID_CONST.FIRST_CUSTOM_COLOR]);
-      i = gridNames.length - 1;
-    }
-    to.set(v, GRID_CONST.FIRST_CUSTOM_COLOR + i);
-  }
-  const colors = block.colors.split('').map(ch => charOf(to.get(digitOf(ch)))).join('');
-  return { colors, names: gridNames, shades: gridShades };
+// The block's colors numbered for the grid: colors are the project colors, { id, name, shade }, the block's numbers refer to
+// from 1 on, maybe of another project, and adopt(colors) gives the ids the grid's project has for the ones used, or null
+// when it would get too many. Returns { colors, grid }, the grid having those colors too, or null when they don't fit.
+function mergeColors(grid, block, colors, adopt) {
+  const used = [...new Set(block.colors)].map(digitOf).filter(v => v > 0).sort((a, b) => a - b);
+  const ids = adopt(used.map(v => colors[v - 1]));
+  const merged = ids && withColorIds(grid, ids);
+  if (!merged) return null;
+  const digits = [...block.colors].map(ch => ch === '0' ? ch : charOf(colorDigit(merged, ids[used.indexOf(digitOf(ch))])));
+  return { colors: digits.join(''), grid: merged };
 }
 
 // The selection's block transformed by fn and put back opaque, its top left cell staying where it was: the cells it no
@@ -189,9 +179,9 @@ function replaceColor(grid, from, to, box) {
   return paintCells(grid, 'colors', cells.filter(cell => colorAt(grid, cell) === from), to);
 }
 
-// What copying the grid's box keeps: the block, with the names and shades of the grid's added colors.
-const clipOf = (grid, box) =>
-  ({ block: cutBlock(grid, box), names: (grid.colorNames || []).slice(), shades: (grid.customColors || []).slice() });
+// What copying the grid's box keeps: the block, with the grid's colors from palette, the project's colors.
+const clipOf = (grid, box, palette) =>
+  ({ block: cutBlock(grid, box), colors: (grid.colorIds || []).map(id => palette.find(c => c.id === id) || { id, name: '', shade: null }) });
 
 // What was copied last, in any grid of the page: clipOf, or null.
 let colorClipboard = null;
@@ -204,9 +194,10 @@ let colorClipboard = null;
  * also have overlay(state), the box to outline while the stroke goes on, and end(tools, state), called when it is kept.
  *
  * tools is what the editor lends the mode: ui, kept for the grid (lastCell, the cell where the last Paint click started;
- * selection, the box selected or null; floating, a paste not placed yet or null: { block, names, shades, at }, with at
- * the cell under the pointer), grid() the grid now, value() the color to paint with, pick(value) to make a color the one
- * to paint with, and say(text) to show a message.
+ * selection, the box selected or null; floating, a paste not placed yet or null: { block, colors, at }, with at
+ * the cell under the pointer), grid() the grid now, value() the digit of the color to paint with, pick(value) to make a
+ * color the one to paint with, adopt(colors) to add copied colors to the project (see mergeColors), and say(text) to show
+ * a message.
  *
  * Alt+click picks the cell's color instead of painting, in every mode. The right button paints No color, except in
  * Select, where it does nothing.
@@ -271,7 +262,7 @@ const COLOR_MODES = {
       if (picksColor(tools, e, cell) || e.button !== 0) return null;
       const ui = tools.ui, f = ui.floating;
       if (f) {
-        const merged = mergeColors(tools.grid(), f.block, f.names, f.shades);
+        const merged = mergeColors(tools.grid(), f.block, f.colors, tools.adopt);
         if (!merged) { tools.say(TC.tooManyColors); return null; }
         return { kind: 'place', merged, box: { top: cell[0], left: cell[1], rows: f.block.rows, cols: f.block.cols } };
       }
@@ -289,8 +280,8 @@ const COLOR_MODES = {
         return placeBlock(clearBox(grid, state.box), state.block, to.top, to.left, false, null);
       }
       const m = state.merged, b = state.box;
-      return placeBlock({ ...grid, colorNames: m.names, customColors: m.shades },
-        { rows: b.rows, cols: b.cols, colors: m.colors }, b.top, b.left, false, mirror);
+      // The merged grid is the one the stroke started on, with the block's colors.
+      return placeBlock(m.grid, { rows: b.rows, cols: b.cols, colors: m.colors }, b.top, b.left, false, mirror);
     },
     overlay: state => state.kind === 'select' ? boxOf(state.first, state.last) : state.kind === 'move' ? movedBox(state) : null,
     end(tools, state) {
@@ -321,7 +312,7 @@ const TC = document.documentElement.lang === 'de' ? {
   flipLeftRight: 'Kippen ⟷', flipTopBottom: 'Kippen ↕', rotate: 'Drehen 90°',
   replace: 'Alle ersetzen…', replaceFrom: 'Farbe', replaceTo: 'ersetzen durch', replaceGo: 'Ersetzen', cancel: 'Abbrechen',
   replaceWhere: box => box ? 'in der Auswahl' : 'im ganzen Raster',
-  tooManyColors: 'Mit dem Einfügen wären es mehr als ' + GRID_CONST.MAX_CUSTOM_COLORS + ' hinzugefügte Farben.',
+  tooManyColors: 'Mit dem Einfügen hätte das Projekt mehr als ' + GRID_CONST.MAX_COLORS + ' Farben.',
   hint: 'Rechtsklick löscht, Alt+Klick übernimmt eine Farbe, Umschalt+Klick zeichnet beim Malen eine Linie.',
   mirror: 'Spiegeln', mirrorV: 'Spiegeln ⟷', mirrorH: 'Spiegeln ↕',
   mirrorVHint: 'Links und rechts spiegeln. Die Linie an ihrem Griff unter dem Raster verschieben.',
@@ -333,7 +324,7 @@ const TC = document.documentElement.lang === 'de' ? {
   flipLeftRight: 'Flip ⟷', flipTopBottom: 'Flip ↕', rotate: 'Rotate 90°',
   replace: 'Replace all…', replaceFrom: 'Color', replaceTo: 'replace with', replaceGo: 'Replace', cancel: 'Cancel',
   replaceWhere: box => box ? 'in the selection' : 'in the whole grid',
-  tooManyColors: 'Pasting would make more than ' + GRID_CONST.MAX_CUSTOM_COLORS + ' added colors.',
+  tooManyColors: 'Pasting would give the project more than ' + GRID_CONST.MAX_COLORS + ' colors.',
   hint: 'Right-click erases, Alt+click picks a color, Shift+click draws a line when painting.',
   mirror: 'Mirror', mirrorV: 'Mirror ⟷', mirrorH: 'Mirror ↕',
   mirrorVHint: 'Mirror left and right. Drag the line by its handle below the grid.',
@@ -381,7 +372,7 @@ function drawMirrorLines(svg, rows, cols, mirror) {
 }
 
 // Draws over the cells of svg, a grid of rows × cols from patternGrid, the selection's outline (box, or null) and a
-// floating paste (floating, or null: { block, shades, at }, shown with its top left cell at at, cut at the grid's edges),
+// floating paste (floating, or null: { block, colors, at }, shown with its top left cell at at, cut at the grid's edges),
 // in place of what it showed before.
 function drawSelection(svg, rows, cols, box, floating) {
   const old = svg.querySelector('.gselect');
@@ -395,7 +386,7 @@ function drawSelection(svg, rows, cols, box, floating) {
     g.append(svgEl('rect', Object.assign({}, at, { stroke: '#3D2E22', 'stroke-width': 2, 'stroke-dasharray': dash })));
   };
   if (floating) {
-    const f = floating, shades = PALETTE.concat(f.shades || []), preview = svgEl('g', { class: 'gfloat', opacity: .75 });
+    const f = floating, shades = [null].concat(f.colors.map(c => c.shade)), preview = svgEl('g', { class: 'gfloat', opacity: .75 });
     for (let r = 0; r < f.block.rows; r++) for (let c = 0; c < f.block.cols; c++) {
       const shade = shades[digitOf(f.block.colors[r * f.block.cols + c])];
       if (shade && cellInside({ rows, cols }, [f.at[0] + r, f.at[1] + c])) preview.append(svgEl('rect', { x: gutter + (f.at[1] + c) * C, y: (f.at[0] + r) * C, width: C, height: C, fill: shade }));

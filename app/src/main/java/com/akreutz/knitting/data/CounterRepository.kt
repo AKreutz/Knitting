@@ -119,6 +119,8 @@ data class ActiveProject(
     val current: TrackedStep?,
     val partLabel: String? = null,
     val progress: Float? = steps.weightedProgress(),
+    /** The project's colors in order, which its steps refer to. */
+    val colors: List<ProjectColor> = emptyList(),
 )
 
 /** The most recent in-progress project, or null when there is none; see [currentCounter] for which step is current. */
@@ -130,6 +132,7 @@ fun activeProject(projects: List<ProjectTracking>): ActiveProject? {
         current = currentCounter(projects)?.step,
         partLabel = tracking.activeLabel,
         progress = tracking.steps.weightedProgress(),
+        colors = tracking.colors,
     )
 }
 
@@ -155,7 +158,10 @@ class CounterRepository(private val db: KnittingDatabase) {
 
     /** Every project with its parts and counters; emits again whenever any of them changes. */
     val tracking: Flow<List<ProjectTracking>> =
-        combine(dao.observeAll(), dao.observeAllParts(), dao.observeAllSteps(), dao.observeAllCounters(), ::trackProjects)
+        combine(
+            dao.observeAll(), dao.observeAllParts(), dao.observeAllSteps(), dao.observeAllCounters(), dao.observeAllColors(),
+            ::trackProjects,
+        )
 
     /** The step a remote control works on right now; emits again whenever it or its counters change. */
     val current: Flow<CurrentCounter?> = tracking.map(::currentCounter).distinctUntilChanged()
@@ -202,7 +208,7 @@ class CounterRepository(private val db: KnittingDatabase) {
     suspend fun selectPart(projectId: Long, partId: Long, copy: Int) = dao.updateActivePart(projectId, partId, copy)
 
     private suspend fun load(): List<ProjectTracking> =
-        trackProjects(dao.getAll(), dao.getAllParts(), dao.getAllSteps(), dao.getAllCounters())
+        trackProjects(dao.getAll(), dao.getAllParts(), dao.getAllSteps(), dao.getAllCounters(), dao.getAllColors())
 
     private suspend fun read(stepId: Long, copy: Int): TrackedStep? =
         dao.getStep(stepId)?.let { trackedStep(it, copy, dao.getCounter(stepId, copy)) }

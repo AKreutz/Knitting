@@ -24,11 +24,12 @@ function check(name, fn) {
 const L = 2, R = 3;
 const runs = s => crossRuns(s.length, c => parseInt(s[c], 36));
 const run = (start, end, dir) => ({ start, end, dir });
-const grid = (rows, cols, stitches, colors, colorNames) =>
-  ({ rows, cols, stitches, colors: colors || '0'.repeat(rows * cols), colorNames: colorNames || [] });
+// Without ids, the grid's digits 1 to 3 are the project colors 1 to 3 (see project below).
+const grid = (rows, cols, stitches, colors, colorIds) =>
+  ({ rows, cols, stitches, colors: colors || '0'.repeat(rows * cols), colorIds: colorIds || [1, 2, 3] });
 
 check('constants', () => {
-  eq('max custom colors', GRID_CONST.MAX_CUSTOM_COLORS, 36 - GRID_CONST.FIRST_CUSTOM_COLOR);
+  eq('max colors', GRID_CONST.MAX_COLORS, 35);
   eq('crossDir', [crossDir(2), crossDir(13), crossDir(3), crossDir(14), crossDir(0), crossDir(1)], [L, L, R, R, 0, 0]);
 });
 // The cases of CrossesTest.
@@ -122,7 +123,23 @@ check('gridToSend', () => {
   eq('fitted before comparing', gridToSend(grid(3, 3, '000000001'), loaded, 2, 2), null);
   eq('no stored grid, nothing painted', gridToSend(grid(2, 2, '0000'), null, 2, 2), null);
   eq('no stored grid, painted', gridToSend(grid(2, 2, '0100'), null, 2, 2).stitches, '0100');
-  eq('no stored grid, a color added', gridToSend(grid(1, 1, '0', '0', ['navy']), null, 1, 1).colorNames, ['navy']);
+  eq('colors in another order', gridToSend(grid(1, 2, '00', '12', [5, 6]), grid(1, 2, '00', '21', [6, 5]), 1, 2), null);
+  eq('another color', gridToSend(grid(1, 1, '0', '1', [5]), grid(1, 1, '0', '1', [6]), 1, 1).colorIds, [5]);
+});
+check('a grid\'s project colors', () => {
+  const g = grid(1, 4, '0000', '0313', [5, 6, 7]);
+  eq('used', usedColors(g), [5, 7]);
+  eq('without unused ones', withoutUnusedColors(g), grid(1, 4, '0000', '0212', [5, 7]));
+  eq('merged', mapGridColors(g, () => 9), grid(1, 4, '0000', '0111', [9]));
+  eq('removed', mapGridColors(g, id => id === 5 ? null : id), grid(1, 4, '0000', '0202', [6, 7]));
+  eq('more to paint with', withColorIds(g, [7, 8]), grid(1, 4, '0000', '0313', [5, 6, 7, 8]));
+  const full = grid(1, 1, '0', 'Z', Array.from({ length: 35 }, (_, i) => i + 1));
+  eq('unused ones make room', withColorIds(full, [99]), grid(1, 1, '0', '1', [35, 99]));
+  const used = { ...full, cols: 35, stitches: '0'.repeat(35), colors: '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' };
+  eq('no room', withColorIds(used, [99]), null);
+  eq('the palette is what fits', withPalette(used, [99, 3]), used);
+  eq('a file', withFileColors({ rows: 1, cols: 4, stitches: '0000', colors: '0123', guides: [] }, { 1: 8, 2: 0, 3: 9 }),
+    { rows: 1, cols: 4, stitches: '0000', colors: '0102', guides: [], colorIds: [8, 9] });
 });
 
 // ---- colortools.js ----
@@ -303,18 +320,23 @@ check('place a block', () => {
   // A block over the mirror line: its own cells win over the images of the others.
   eq('own cells win', placeBlock(grid(1, 4, '0000'), block(1, 2, '12'), 0, 1, false, { v: 4, h: null }).colors, '0120');
 });
-check('merge the added colors of a block', () => {
-  const g = grid(1, 1, '0', '0', ['Navy']);
-  g.customColors = ['#111'];
-  const m = mergeColors(g, block(1, 4, '1456'), ['Red', 'navy', 'Mint'], ['#r', '#n', '#m']);
-  eq('names', m.names, ['Navy', 'Red', 'Mint']);
-  eq('shades', m.shades, ['#111', '#r', '#m']);
-  eq('colors renumbered', m.colors, '1546');
-  const unused = mergeColors(g, block(1, 1, '1'), ['Red'], ['#r']);
-  eq('an unused color is not added', unused.names, ['Navy']);
-  const full = grid(1, 1, '0', '0', Array.from({ length: GRID_CONST.MAX_CUSTOM_COLORS }, (_, i) => 'c' + i));
-  eq('too many', mergeColors(full, block(1, 1, '4'), ['Red'], ['#r']), null);
-  eq('one already there fits', !!mergeColors(full, block(1, 1, '4'), ['C3'], ['#r']), true);
+// A project's colors as projects.js adopts them: by name, at most max of them.
+const adopter = (names, max) => colors => {
+  const list = names.slice();
+  const ids = colors.map(c => {
+    const i = list.findIndex(n => n.toLowerCase() === c.name.toLowerCase());
+    return i < 0 ? list.push(c.name) : i + 1;
+  });
+  return list.length > max ? null : ids;
+};
+const copied = (...names) => names.map((name, i) => ({ id: 50 + i, name, shade: '#' + i }));
+check('merge the colors of a block', () => {
+  const g = grid(1, 1, '0', '0', [1]);
+  const m = mergeColors(g, block(1, 4, '0123'), copied('Red', 'navy', 'Mint'), adopter(['Navy'], 35));
+  eq('the project\'s ids', m.grid.colorIds, [1, 2, 3]);
+  eq('colors renumbered', m.colors, '0213');
+  eq('an unused color is not added', mergeColors(g, block(1, 1, '2'), copied('Red', 'navy'), adopter(['Navy'], 1)).grid, g);
+  eq('too many', mergeColors(g, block(1, 1, '1'), copied('Red'), adopter(['Navy'], 1)), null);
 });
 check('flip or rotate a selection in place', () => {
   // 1 2 0
@@ -374,20 +396,19 @@ check('a moved selection lets its No color cells through', () => {
   eq('kept the 3', selectMode.result(g, s, null).colors, '013');
 });
 check('a click places a floating paste, with its colors and the mirror', () => {
-  const g = grid(1, 4, '0000', '0000', ['Navy']);
-  g.customColors = ['#111'];
-  const ui = { floating: { block: block(1, 1, '5'), names: ['Red', 'navy'], shades: ['#r', '#n'], at: [0, 0] } };
-  const tools = selectTools(g, ui);
+  const g = grid(1, 4, '0000', '0000', [1]);
+  const ui = { floating: { block: block(1, 1, '2'), colors: copied('Red', 'navy'), at: [0, 0] } };
+  const tools = Object.assign(selectTools(g, ui), { adopt: adopter(['Navy'], 35) });
   const s = selectMode.start(tools, press(0), [0, 0]);
   eq('moving does not move it', selectMode.move(s, [0, 2]), false);
-  eq('placed mirrored, as Navy', selectMode.result(g, s, { v: 4, h: null }).colors, '4004');
-  eq('names kept', selectMode.result(g, s, null).colorNames, ['Navy']);
+  eq('placed mirrored, as Navy', selectMode.result(g, s, { v: 4, h: null }).colors, '1001');
+  eq('colors kept', selectMode.result(g, s, null).colorIds, [1]);
   selectMode.end(tools, s);
   eq('placed once', [ui.floating, ui.selection], [null, boxOf([0, 0], [0, 0])]);
 });
 check('a paste with too many colors is refused', () => {
-  const g = grid(1, 1, '0', '0', Array.from({ length: GRID_CONST.MAX_CUSTOM_COLORS }, (_, i) => 'c' + i));
-  const ui = { floating: { block: block(1, 1, '4'), names: ['Red'], shades: ['#r'], at: [0, 0] } }, tools = selectTools(g, ui);
+  const g = grid(1, 1, '0'), ui = { floating: { block: block(1, 1, '1'), colors: copied('Red'), at: [0, 0] } };
+  const tools = Object.assign(selectTools(g, ui), { adopt: () => null });
   eq('no stroke', selectMode.start(tools, press(0), [0, 0]), null);
   eq('said', tools.said, TC.tooManyColors);
 });
@@ -408,7 +429,6 @@ async function checkAsync(name, fn) {
 }
 
 // ---- The editor, with stand-ins for what index.html draws ----
-const PALETTE = [null, '#B5493B', '#E0A526', '#6E8B5B'];
 const el = (tag, className, text) => {
   const e = document.createElement(tag);
   if (className) e.className = className;
@@ -431,61 +451,90 @@ function patternGrid(g) {
 }
 const box = el('div');
 document.body.append(box);
-const colorList = [{ name: 'navy', shade: '#2c3e57' }];
+// The project's colors: three to paint with and one the app has no shade for.
+const project = () => [
+  { id: 1, name: 'Red', role: 'Background', shade: '#b5493b' }, { id: 2, name: 'Yellow', shade: '#e0a526' }, { id: 3, name: 'Green', shade: '#6e8b5b' },
+  { id: 4, name: 'Glitter', shade: null }
+];
+let palette = project(), imported = null;
+function adopt(colors, dry) {
+  const list = palette.slice();
+  const ids = colors.map(color => {
+    const own = list.find(c => c.name === color.name) || { ...color, id: 10 + list.length };
+    if (!list.includes(own)) list.push(own);
+    return own.id;
+  });
+  if (!dry) palette = list;
+  return ids;
+}
 function mount(start, ui) {
   box.replaceChildren();
   const seen = [];
   mountGridEditor(box, start, {
-    ui, source: start, onChange: g => seen.push(g), colors: () => Promise.resolve(colorList),
-    importText: () => Promise.resolve(null), copySources: () => []
+    ui, source: start, onChange: g => seen.push(g), palette: () => palette, adopt,
+    importText: () => Promise.resolve(imported), copySources: () => []
   });
   return seen;
 }
 const q = sel => box.querySelector(sel);
 const ctrl = (target, key) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
-async function addColor(name) {
-  q('[data-g=colorName]').value = name;
-  q('form.gadd').requestSubmit();
-  await new Promise(r => setTimeout(r, 0));
+// Picks a file in the grid's import button; what it holds is what imported says. Waits until done() holds.
+async function pickFile(done) {
+  const input = q('input[type=file]'), data = new DataTransfer();
+  data.items.add(new File(['x'], 'grid.txt', { type: 'text/plain' }));
+  input.files = data.files;
+  input.dispatchEvent(new Event('change'));
+  for (let i = 0; i < 100 && !done(); i++) await new Promise(r => setTimeout(r, 10));
+}
+function choose(key, value) {
+  const select = q('[data-g=' + key + ']');
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
 }
 
 async function editorTests() {
-  await checkAsync('adding a color is one undo step, and undo back to the start gives the source', async () => {
-    const source = grid(2, 2, '1000'), ui = {};
+  await checkAsync('undo back to the start gives the source', async () => {
+    const source = grid(2, 2, '1000', '0000', []), ui = { layer: 'colors', mode: 'rectangle' };
     const seen = mount(source, ui);
-    await addColor('Navy');
-    eq('added', ui.history.current.colorNames, ['Navy']);
+    eq('the first color is picked', ui.tool.colors, 1);
+    eq('the project colors to paint with', ui.history.current.colorIds, [1, 2, 3]);
+    ui.selection = boxOf([0, 0], [0, 0]);
+    ui.history.push({ ...ui.history.current, colors: '1000' });
+    q('[data-g=layer-colors]').click();
     q('[data-g=undo]').click();
     eq('back to the source', seen[seen.length - 1] === source, true);
   });
-  await checkAsync('focus stays in the color name after adding', async () => {
-    mount(grid(1, 1, '0'), {});
-    q('[data-g=colorName]').focus();
-    await addColor('navy');
-    eq('focused', document.activeElement === q('[data-g=colorName]'), true);
+  await checkAsync('only the project colors with a shade are tools', async () => {
+    const ui = { layer: 'colors' };
+    mount(grid(1, 1, '0'), ui);
+    eq('names', [...box.querySelectorAll('[data-g^=tool-]')].map(b => b.title), ['No color', 'Background · Red', 'Yellow', 'Green']);
+    palette = [];
+    mount(grid(1, 1, '0', '0', []), ui);
+    eq('none without colors', [...box.querySelectorAll('[data-g^=tool-]')].map(b => b.title), ['No color']);
+    eq('the hint says so', [q('.ghint').textContent, ui.tool.colors], [TG.colorsEmpty, 0]);
+    palette = project();
+    mount(grid(1, 1, '0', '0', []), ui);
+    eq('the first one is picked once there are some', ui.tool.colors, 1);
+    q('[data-g=tool-0]').click();
+    mount(grid(1, 1, '0', '0', []), ui);
+    eq('No color stays when picked', ui.tool.colors, 0);
   });
-  await checkAsync('the undo keys in the color name field leave the grid alone', async () => {
+  await checkAsync('a file with colors asks which of the project\'s they are', async () => {
     const ui = {};
     mount(grid(1, 1, '0'), ui);
-    await addColor('navy');
-    ctrl(q('[data-g=colorName]'), 'z');
-    eq('not undone', ui.history.canUndo, true);
-    ctrl(q('.gpaint'), 'z');
-    eq('undone from the grid', ui.history.canUndo, false);
-  });
-  await checkAsync('the color suggestions wait for a list', async () => {
-    box.replaceChildren();
-    const list = () => document.getElementById('yarnColorNames');
-    if (list()) list().remove();
-    const options = { ui: {}, onChange: () => {}, importText: () => Promise.resolve(null), copySources: () => [] };
-    mountGridEditor(box, grid(1, 1, '0'), Object.assign({}, options, { colors: () => Promise.resolve([]) }));
-    await new Promise(r => setTimeout(r, 0));
-    eq('none from an empty list', !!list(), false);
-    box.replaceChildren();
-    mountGridEditor(box, grid(1, 1, '0'), Object.assign({}, options, { ui: {}, colors: () => Promise.resolve(colorList) }));
-    await new Promise(r => setTimeout(r, 0));
-    eq('names', list() && [...list().options].map(o => o.value), ['navy']);
+    imported = { rows: 1, cols: 3, stitches: '000', colors: '013' };
+    await pickFile(() => q('.gimport'));
+    eq('not replaced yet', ui.history.index, 0);
+    eq('only the used numbers, in order', [...box.querySelectorAll('.gimport select')].map(s => s.value), ['1', '3']);
+    choose('import-3', '2');
+    q('[data-g=import-go]').click();
+    eq('replaced', [cellColors(ui.history.current), ui.history.index, q('.gimport')], ['0,1,2', 1, null]);
+    imported = { rows: 1, cols: 2, stitches: '01', colors: '00' };
+    window.confirm = () => true;
+    await pickFile(() => ui.history.index === 2);
+    eq('a file without colors asks nothing', [ui.history.current.stitches, q('.gimport')], ['01', null]);
+    imported = null;
   });
   await checkAsync('a guide line is drawn by dragging and removed by clicking it', async () => {
     const ui = { layer: 'guides' };
@@ -582,8 +631,6 @@ async function editorTests() {
     eq('fill, shift ignored', ui.mode, 'fill');
     key(q('.gpaint'), 'p', { ctrlKey: true });
     eq('not with ctrl', ui.mode, 'fill');
-    key(q('[data-g=colorName]'), 'p');
-    eq('not while typing', ui.mode, 'fill');
     ui.layer = 'stitches';
     key(q('.gpaint'), 'p');
     eq('not on stitches', ui.mode, 'fill');
@@ -652,8 +699,8 @@ async function editorTests() {
     target.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, mods || {})));
   await checkAsync('copy in one grid, paste into another with its added color', async () => {
     colorClipboard = null;
-    const a = { layer: 'colors', mode: 'select' }, source = grid(2, 2, '0000', '4100', ['Navy']);
-    source.customColors = ['#2c3e57'];
+    const a = { layer: 'colors', mode: 'select' }, source = grid(2, 2, '0000', '2100', [1, 7]);
+    palette = project().concat({ id: 7, name: 'Navy', shade: '#2c3e57' });
     let g = onGrid(a, source);
     g.at('pointerdown', 0, 0, 0);
     g.at('pointermove', 0, 1, 0);
@@ -663,6 +710,7 @@ async function editorTests() {
     ctrl(g.paint, 'c');
     eq('nothing changed', a.history.index, 0);
     g.done();
+    palette = project();
     const b = { layer: 'colors', mode: 'paint' };
     g = onGrid(b, grid(2, 3, '000000'));
     ctrl(g.paint, 'v');
@@ -670,9 +718,11 @@ async function editorTests() {
     g.at('pointermove', 1, 1, 0);
     eq('floating where the pointer is', b.floating.at, [1, 1]);
     eq('previewed', !!q('.gfloat'), true);
+    eq('nothing added yet', palette.length, 4);
     g.click(1, 1, 0);
-    eq('placed', b.history.current.colors, '000041');
-    eq('with its color', b.history.current.colorNames, ['Navy']);
+    eq('placed', cellColors(b.history.current), '0,0,0,0,14,1');
+    eq('with its color', palette[4], { id: 14, name: 'Navy', shade: '#2c3e57' });
+    palette = project();
     eq('one step, placed once', [b.history.index, b.floating], [1, null]);
     eq('the placed cells are selected', b.selection, boxOf([1, 1], [1, 2]));
     g.done();
@@ -731,11 +781,6 @@ async function editorTests() {
     g.done();
   });
   await checkAsync('replace all, in the whole grid or the selection', async () => {
-    const choose = (key, value) => {
-      const select = q('[data-g=' + key + ']');
-      select.value = value;
-      select.dispatchEvent(new Event('change'));
-    };
     const ui = { layer: 'colors' };
     mount(grid(1, 4, '0000', '1121'), ui);
     eq('closed', q('[data-g=replace-from]'), null);
@@ -785,7 +830,7 @@ async function editorTests() {
   await checkAsync('a grid of another size starts a new history', async () => {
     const ui = {};
     mount(grid(2, 2, '0000'), ui);
-    await addColor('navy');
+    ui.history.push(grid(2, 2, '1000'));
     mount(grid(1, 2, '00'), ui);
     eq('fresh', [ui.history.canUndo, ui.history.current.rows], [false, 1]);
   });

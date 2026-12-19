@@ -4,6 +4,7 @@ import androidx.room.Room
 import com.akreutz.knitting.data.KnittingDatabase
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.ProjectRepository
 import com.akreutz.knitting.data.ProjectStatus
 import com.akreutz.knitting.data.Step
@@ -83,8 +84,9 @@ class WebProjectsTest {
     @Test
     fun savingUnchangedKeepsTheRevision() = runBlocking {
         val ids = project()
-        // An added color no cell uses would be dropped by rewriting the step.
-        dao.updateStep(dao.getStep(ids.pattern)!!.copy(patternCustomColors = "Teal"))
+        // A color no cell uses would be dropped by rewriting the step.
+        val teal = dao.insertColor(ProjectColor(projectId = ids.project, name = "Teal"))
+        dao.updateStep(dao.getStep(ids.pattern)!!.copy(patternColorIds = "$teal"))
         val before = current(ids.project)
         val answer = web.save(before.toString())
         assertEquals(200, answer.status)
@@ -124,9 +126,9 @@ class WebProjectsTest {
         assertEquals("000123", step.patternStitches)
     }
 
-    private fun gridJson(rows: Int, cols: Int, stitches: String, colors: String, vararg names: String) =
+    private fun gridJson(rows: Int, cols: Int, stitches: String, colors: String, vararg colorIds: Long) =
         JSONObject().put("rows", rows).put("cols", cols).put("stitches", stitches).put("colors", colors)
-            .put("colorNames", JSONArray(names.toList()))
+            .put("colorIds", JSONArray(colorIds.toList()))
 
     @Test
     fun paintedGridOfAnExistingStepIsSaved() = runBlocking {
@@ -134,15 +136,18 @@ class WebProjectsTest {
         val before = current(ids.project).getString("revision")
         val answer = web.save(
             body(ids.project) {
-                it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "2d00", "0550", "Teal", "Navy"))
+                it.put("colors", colorsJson(-1L to "Teal", -2L to "Navy"))
+                it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "2d00", "0220", -1, -2))
             },
         )
         assertEquals(200, answer.status)
         val step = dao.getStep(ids.pattern)!!
         assertEquals("2D00", step.patternStitches)
-        // Teal is not used, so it goes and Navy becomes the first added color.
-        assertEquals("0440", step.patternColors)
-        assertEquals("Navy", step.patternCustomColors)
+        // Teal is not used, so the grid drops it and Navy becomes its first color; the project keeps both.
+        val colors = dao.getColors(ids.project)
+        assertEquals(listOf("Teal", "Navy"), colors.map { it.name })
+        assertEquals("0110", step.patternColors)
+        assertEquals("${colors[1].id}", step.patternColorIds)
         assertTrue(before != JSONObject(answer.json).getString("revision"))
     }
 
@@ -150,7 +155,7 @@ class WebProjectsTest {
     fun invalidBodyGridIsReported() = runBlocking {
         val ids = project()
         val answer = web.save(
-            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "0500", "Navy")) },
+            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "0500")) },
         )
         assertEquals(400, answer.status)
         val error = JSONObject(answer.json)
@@ -160,12 +165,60 @@ class WebProjectsTest {
     }
 
     @Test
-    fun unknownColorNameIsReported() = runBlocking {
+    fun aGridColorTheProjectLacksIsReported() = runBlocking {
         val ids = project()
         val answer = web.save(
-            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "4000", "Glitter")) },
+            body(ids.project) { it.steps().getJSONObject(1).put("grid", gridJson(2, 2, "0000", "1000", 99)) },
         )
         assertRefused(answer, ids)
+    }
+
+    private fun colorsJson(vararg colors: Pair<Long, String>) =
+        JSONArray(colors.map { (id, name) -> JSONObject().put("id", id).put("name", name) })
+
+    @Test
+    fun aStepColorTheProjectLacksIsReported() = runBlocking {
+        val ids = project()
+        assertRefused(web.save(body(ids.project) { it.steps().getJSONObject(1).put("colorIds", JSONArray(listOf(99))) }), ids)
+    }
+
+    @Test
+    fun colorsAreCheckedAsInThePhonesForm() = runBlocking {
+        val ids = project()
+        val other = dao.insertColor(ProjectColor(projectId = project("Hat").project, name = "Teal"))
+        val many = Array(36) { -1L - it to "c$it" }
+        val bad = listOf(
+            colorsJson(-1L to " "), colorsJson(-1L to "Navy", -2L to " navy"), colorsJson(-1L to "Navy", -1L to "Teal"),
+            colorsJson(other to "Teal"), colorsJson(0L to "Navy"), colorsJson(*many),
+        )
+        for (colors in bad) {
+            val answer = web.save(body(ids.project) { it.put("colors", colors) })
+            assertEquals(colors.toString(), 400 to """{"error":"invalid"}""", answer.status to answer.json)
+        }
+        val sameRole = colorsJson(-1L to "Navy", -2L to "Teal").apply {
+            getJSONObject(0).put("role", "Main")
+            getJSONObject(1).put("role", " main")
+        }
+        assertEquals(400, web.save(body(ids.project) { it.put("colors", sameRole) }).status)
+        assertEquals(0, dao.getColors(ids.project).size)
+        assertEquals(200, web.save(body(ids.project) { it.put("colors", colorsJson(*many.copyOf(35).requireNoNulls())) }).status)
+    }
+
+    @Test
+    fun aRemovedColorIsTakenOffAStepSentWithoutAGrid() = runBlocking {
+        val ids = project()
+        val navy = dao.insertColor(ProjectColor(projectId = ids.project, name = "Navy"))
+        dao.updateStep(dao.getStep(ids.pattern)!!.copy(patternColors = "0110", patternColorIds = "$navy", colorIds = "$navy"))
+        val answer = web.save(
+            body(ids.project) {
+                it.put("colors", JSONArray())
+                it.steps().getJSONObject(1).put("colorIds", JSONArray()).remove("grid")
+            },
+        )
+        assertEquals(200, answer.status)
+        val step = dao.getStep(ids.pattern)!!
+        assertEquals(Triple(null, null, null), Triple(step.colorIds, step.patternColors, step.patternColorIds))
+        assertEquals("0123", step.patternStitches)
     }
 
     /** A 400 that names the second step of the first part, with nothing stored. */
@@ -231,14 +284,17 @@ class WebProjectsTest {
 
     @Test
     fun newProjectIsAdded() = runBlocking {
-        val body = """{"id":null,"revision":null,"name":"New","description":"","parts":[
-            {"id":null,"name":"","count":1,"steps":[{"id":null,"name":"Cast on","type":"CastOn","stitchCount":20}]}]}"""
+        val body = """{"id":null,"revision":null,"name":"New","description":"","colors":[{"id":-1,"name":"Navy"}],"parts":[
+            {"id":null,"name":"","count":1,"steps":[{"id":null,"name":"Cast on","type":"CastOn","stitchCount":20,"colorIds":[-1]}]}]}"""
         val answer = web.save(body)
         assertEquals(200, answer.status)
         val saved = JSONObject(answer.json)
         assertTrue(saved.getLong("id") > 0)
         assertTrue(saved.getString("revision").isNotEmpty())
         assertEquals(20, saved.steps().getJSONObject(0).getInt("stitchCount"))
+        val navy = saved.getJSONArray("colors").getJSONObject(0)
+        assertEquals("Navy", navy.getString("name"))
+        assertEquals(navy.getLong("id"), saved.steps().getJSONObject(0).getJSONArray("colorIds").getLong(0))
     }
 
     @Test

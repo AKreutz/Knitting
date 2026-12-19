@@ -33,8 +33,8 @@ data class Step(
     val partId: Long = 0,
     val name: String,
     val type: StepType,
-    /** The yarn color used for this step, e.g. "Forest green"; applies to every step type. */
-    val color: String? = null,
+    /** The project's colors used for this step, as [parseColorIds] reads them; applies to every step type. */
+    val colorIds: String? = null,
     /** Number of rows this step should reach; unused by cast-on steps. */
     val targetRows: Int? = null,
     /** Cast-on: number of stitches to cast on. */
@@ -60,12 +60,12 @@ data class Step(
      */
     val patternStitches: String? = null,
     /**
-     * Pattern: the colors of the grid, one digit (base 36) per cell like [patternStitches], each the index of a
-     * color: '0' is none, then come the ones of PatternPalette and those in [patternCustomColors]. Null while no cell has a color.
+     * Pattern: the colors of the grid, one digit (base 36) per cell like [patternStitches], each a
+     * color: '0' is none, '1' the first one of [patternColorIds] and so on. Null while no cell has a color.
      */
     val patternColors: String? = null,
-    /** Pattern: the names of the colors the user added to the grid, one per line. Null when there are none. */
-    val patternCustomColors: String? = null,
+    /** Pattern: the project's colors the grid uses, as [parseColorIds] reads them. Null when there are none. */
+    val patternColorIds: String? = null,
     /**
      * Pattern: the guide lines drawn over the grid, each "row,column,row,column" of its two corners (see GuideLine), joined
      * by ";". Null when there are none.

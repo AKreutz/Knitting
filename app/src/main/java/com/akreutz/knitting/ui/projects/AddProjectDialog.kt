@@ -1,5 +1,6 @@
 package com.akreutz.knitting.ui.projects
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
@@ -44,19 +46,35 @@ import com.akreutz.knitting.R
 import com.akreutz.knitting.data.FormPart
 import com.akreutz.knitting.data.FormStep
 import com.akreutz.knitting.data.MAX_PART_COUNT
+import com.akreutz.knitting.data.MAX_PROJECT_COLORS
 import com.akreutz.knitting.data.NewStep
 import com.akreutz.knitting.data.Part
 import com.akreutz.knitting.data.Project
+import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.adopting
+import com.akreutz.knitting.data.mapColors
 import com.akreutz.knitting.data.paintedGrid
 import com.akreutz.knitting.data.toNewStep
+import com.akreutz.knitting.data.usedColorIds
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 
 private fun FormStep.newStep(): NewStep = when (this) {
     is FormStep.Existing -> edited ?: step.toNewStep()
     is FormStep.Added -> step
+}
+
+/** See [NewStep.mapColors]. */
+private fun FormStep.mapColors(change: (Long) -> Long?): FormStep {
+    val old = newStep()
+    val new = old.mapColors(change)
+    return when {
+        new == old -> this
+        this is FormStep.Existing -> copy(edited = new)
+        else -> FormStep.Added(new)
+    }
 }
 
 /** Whether the step's pattern grid differs from the saved one. */
@@ -68,8 +86,12 @@ private fun FormStep.gridChanged(): Boolean = when (this) {
 private fun <T> List<T>.moved(from: Int, to: Int): List<T> =
     toMutableList().apply { add(to, removeAt(from)) }
 
-/** Another project whose steps the form can copy, with its parts in order, each with its steps in order. */
-internal data class CopySource(val project: Project, val parts: List<Pair<Part, List<Step>>>)
+/** Another project whose steps the form can copy, with its parts in order, each with its steps in order, and its colors. */
+internal data class CopySource(
+    val project: Project,
+    val parts: List<Pair<Part, List<Step>>>,
+    val colors: List<ProjectColor> = emptyList(),
+)
 
 /** The form's parts for [parts] and their [steps]; a new project starts with one part without a name. */
 private fun initialFormParts(parts: List<Part>, steps: List<Step>): List<FormPart> {
@@ -91,7 +113,8 @@ private fun List<FormPart>.isOnePiece(): Boolean = size == 1 && single().name.is
 /**
  * The project form, used to create and to edit a project. Parts and steps are managed here too: [existingParts]
  * with their [existingSteps] can be edited, reordered or removed and new ones added, and all changes are handed to
- * [onConfirm] together. A project made in one piece shows just its steps until the user divides it into parts.
+ * [onConfirm] together with the project's colors, which the steps refer to; added ones have negative ids. A project made
+ * in one piece shows just its steps until the user divides it into parts.
  */
 @Composable
 internal fun AddProjectDialog(
@@ -99,6 +122,7 @@ internal fun AddProjectDialog(
     onConfirm: (
         name: String,
         description: String,
+        colors: List<ProjectColor>,
         parts: List<FormPart>,
         removedPartIds: List<Long>,
         removedSteps: List<Step>,
@@ -107,6 +131,7 @@ internal fun AddProjectDialog(
     initialDescription: String = "",
     existingParts: List<Part> = emptyList(),
     existingSteps: List<Step> = emptyList(),
+    existingColors: List<ProjectColor> = emptyList(),
     /** Other projects with their steps, which steps can be copied from. */
     otherProjects: List<CopySource> = emptyList(),
     onDelete: (() -> Unit)? = null,
@@ -115,6 +140,7 @@ internal fun AddProjectDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var description by rememberSaveable { mutableStateOf(initialDescription) }
+    var colors by rememberSaveable { mutableStateOf(existingColors) }
     // Saveable, so that rotating the phone does not lose painted grids.
     var parts by rememberSaveable { mutableStateOf(initialFormParts(existingParts, existingSteps)) }
     var showParts by rememberSaveable { mutableStateOf(!parts.isOnePiece()) }
@@ -133,13 +159,34 @@ internal fun AddProjectDialog(
     }
 
     val allSteps = parts.flatMap { it.steps }
+    val context = LocalContext.current
+    val tooManyColors = stringResource(R.string.copy_too_many_colors, MAX_PROJECT_COLORS)
+
+    /** Adds copies of [steps] to the part [key], and the colors they use that the project lacks; not if those are too many. */
+    fun copySteps(key: Long, steps: List<Step>) {
+        var allColors = colors
+        val copies = steps.map { step ->
+            val copy = step.toNewStep()
+            val used = copy.usedColorIds()
+            val sourceColors = otherProjects.firstOrNull { it.project.id == step.projectId }?.colors.orEmpty()
+            val adopted = allColors.adopting(sourceColors.filter { it.id in used })
+            if (adopted == null) {
+                Toast.makeText(context, tooManyColors, Toast.LENGTH_LONG).show()
+                return
+            }
+            allColors = adopted.colors
+            FormStep.Added(copy.mapColors(adopted.ids::get))
+        }
+        colors = allColors
+        updatePart(key) { part -> part.copy(steps = part.steps + copies) }
+    }
     val namesMissing = parts.size > 1 && parts.any { it.name.isBlank() }
 
     FormDialog(
         title = stringResource(titleRes),
         confirmLabel = stringResource(confirmRes),
         confirmEnabled = name.isNotBlank() && !namesMissing,
-        onConfirm = { onConfirm(name, description, parts, removedPartIds, removedSteps) },
+        onConfirm = { onConfirm(name, description, colors, parts, removedPartIds, removedSteps) },
         onDismiss = { if (allSteps.any { it.gridChanged() }) confirmDiscard = true else onDismiss() },
     ) {
         FormSection(stringResource(R.string.section_details)) {
@@ -160,6 +207,17 @@ internal fun AddProjectDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        ProjectColorsSection(
+            colors = colors,
+            stepsUsing = { color -> allSteps.count { color.id in it.newStep().usedColorIds() } },
+            onChange = { colors = it },
+            onRemove = { color ->
+                colors = colors - color
+                parts = parts.map { part ->
+                    part.copy(steps = part.steps.map { step -> step.mapColors { id -> id.takeIf { it != color.id } } })
+                }
+            },
+        )
         FormSection(stringResource(if (showParts) R.string.project_parts else R.string.project_steps)) {
             parts.forEachIndexed { partIndex, part ->
                 if (showParts) {
@@ -255,7 +313,7 @@ internal fun AddProjectDialog(
             projects = otherProjects,
             onDismiss = { copyStepsTo = null },
             onConfirm = { picked ->
-                updatePart(key) { part -> part.copy(steps = part.steps + picked.map { FormStep.Added(it.toNewStep()) }) }
+                copySteps(key, picked)
                 copyStepsTo = null
             },
         )
@@ -268,6 +326,7 @@ internal fun AddProjectDialog(
         } else {
             AddStepDialog(
                 stepNumber = part.steps.size + 1,
+                colors = colors,
                 otherSteps = allSteps.map { it.newStep() },
                 onDismiss = { addStepTo = null },
                 onConfirm = { added ->
@@ -286,6 +345,7 @@ internal fun AddProjectDialog(
             AddStepDialog(
                 stepNumber = 0,
                 initial = current.newStep(),
+                colors = colors,
                 otherSteps = allSteps.filter { it !== current }.map { it.newStep() },
                 titleRes = R.string.edit_step_title,
                 confirmRes = R.string.save,
@@ -426,6 +486,6 @@ private fun MoveButton(icon: ImageVector, @StringRes description: Int, onClick: 
 @Composable
 fun AddProjectDialogPreview() {
     KnittingTheme {
-        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _, _ -> })
+        AddProjectDialog(onDismiss = {}, onConfirm = { _, _, _, _, _, _ -> })
     }
 }

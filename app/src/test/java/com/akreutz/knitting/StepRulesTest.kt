@@ -45,6 +45,6 @@ class StepRulesTest {
         StepInput("Rows", StepType.PlainRows, targetRows = 10).toNewStep(PaintedGrid(1, 1, "1", "0"))!!.patternStitches,
     )
 
-    @Test fun colorIsTrimmedForEveryType() =
-        assertEquals("Navy", StepInput("Done", StepType.Special, color = " Navy ").toNewStep(null)!!.color)
+    @Test fun everyTypeKeepsItsColors() =
+        assertEquals("3,5", StepInput("Done", StepType.Special, colorIds = listOf(3, 5)).toNewStep(null)!!.colorIds)
 }
