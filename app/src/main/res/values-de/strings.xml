@@ -235,7 +235,16 @@
         <item quantity="one">%1$d / %2$d Reihe</item>
         <item quantity="other">%1$d / %2$d Reihen</item>
     </plurals>
-    <string name="step_shaping_interval_optional">Jede n-te Runde (optional)</string>
+    <string name="step_shaping_spacing">Abstand</string>
+    <string name="shaping_spacing_none">Keiner</string>
+    <string name="shaping_spacing_rounds">Nach Runden</string>
+    <string name="shaping_spacing_stitches">Nach Maschen</string>
+    <string name="step_shaping_interval">Jede n-te Runde (ab 2)</string>
+    <string name="step_shaping_gaps">Maschen dazwischen</string>
+    <string name="shaping_gaps_hint">Zum Beispiel 6, 4x7: nach 6 Maschen, dann viermal nach 7</string>
+    <string name="shaping_gaps_summary">%1$s pro Wiederholung, %2$s dazwischen</string>
+    <string name="shaping_gaps_uneven">Die Anzahl ist kein Vielfaches von %1$d, die letzte Wiederholung ist also unvollständig.</string>
+    <string name="shaping_gaps_value">%1$s Maschen</string>
     <string name="detail_shaping_interval">Abstand</string>
     <plurals name="shaping_interval_value">
         <item quantity="one">Jede Runde</item>
@@ -244,6 +253,10 @@
     <string name="shaping_round_progress">Runde %1$d von %2$d</string>
     <string name="shaping_increase_now">Jetzt zunehmen</string>
     <string name="shaping_decrease_now">Jetzt abnehmen</string>
+    <string name="shaping_knit_then_increase">%1$d M stricken, dann zunehmen</string>
+    <string name="shaping_knit_then_decrease">%1$d M stricken, dann abnehmen</string>
+    <string name="shaping_increase_position">Wiederholung %1$d von %2$d · Zunahme %3$d von %4$d</string>
+    <string name="shaping_decrease_position">Wiederholung %1$d von %2$d · Abnahme %3$d von %4$d</string>
     <string name="add_count">+%1$s</string>
     <string name="remove_count">−%1$s</string>
     <plurals name="stitches_count">
@@ -257,4 +270,17 @@
         <item quantity="one">%1$d Reihe</item>
         <item quantity="other">%1$d Reihen</item>
     </plurals>
+    <string name="section_stitches">Maschen auf den Nadeln</string>
+    <string name="detail_stitches">Maschen</string>
+    <string name="step_stitches_after">Maschen nach diesem Schritt (optional)</string>
+    <string name="stitches_worked_out">%1$s vor diesem Schritt, %2$d danach. Gib nur eine Zahl ein, wenn das nicht stimmt.</string>
+    <string name="stitches_before">%1$s vor diesem Schritt. Gib ein, wie viele es danach sind, um weiterzuzählen.</string>
+    <string name="stitches_too_few">Vor diesem Schritt gibt es nur %1$s.</string>
+    <string name="stitches_unknown">Vor diesem Schritt nicht bekannt. Gib ein, wie viele es danach sind, um ab hier zu zählen.</string>
+    <string name="stitches_now">Jetzt %1$s</string>
+    <string name="stitches_at_start">%1$s am Anfang</string>
+    <string name="stitches_at_end">%1$s am Ende</string>
+    <string name="shaping_fits">Passt genau zu den %1$d Maschen.</string>
+    <string name="shaping_leaves">Braucht %1$d der %2$d Maschen, %3$d bleiben übrig.</string>
+    <string name="shaping_too_long">Braucht %1$d Maschen, es gibt aber nur %2$d.</string>
 </resources>

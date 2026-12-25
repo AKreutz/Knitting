@@ -95,6 +95,27 @@ class WebTest {
     }
 
     @Test
+    fun encodesStitchesBetweenShaping() {
+        fun json(progress: Int) = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(TrackedStep(
+            Step(id = 7, projectId = 1, name = "Yoke", type = StepType.Increases, shapingCount = 10, shapingGaps = "6, 4x7"),
+            progress = progress,
+        )))))
+        assertTrue(json(2).contains(""""gaps":"6, 4x7","next":{"stitches":7,"repeat":1,"repeats":2,"index":3,"of":5}"""))
+        assertFalse(json(10).contains("next"))
+    }
+
+    @Test
+    fun encodesTheStitchesOnTheNeedles() {
+        val cast = TrackedStep(Step(id = 1, projectId = 1, name = "Cast on", type = StepType.CastOn, stitchCount = 68), progress = 68)
+        val yoke = TrackedStep(Step(id = 2, projectId = 1, name = "Yoke", type = StepType.Increases, shapingCount = 10, position = 1), progress = 2)
+        val ends = TrackedStep(Step(id = 3, projectId = 1, name = "Ends", type = StepType.Special, position = 2))
+        val json = WebProtocol.encode(activeProject(tracking(listOf(project), listOf(cast, yoke, ends))))
+        assertTrue(json.contains(""""needles":{"after":68,"now":68}"""))
+        assertTrue(json.contains(""""needles":{"before":68,"after":78,"now":70}"""))
+        assertTrue(json.contains(""""needles":{"before":78,"now":78}"""))
+    }
+
+    @Test
     fun encodesThePartCopy() {
         val active = ActiveProject(project, listOf(rows(1, 4)), null, partLabel = "Sleeve 2", progress = 0.25f)
         assertTrue(WebProtocol.encode(active).contains(""""part":"Sleeve 2","description":null,"progress":0.2500,"""))

@@ -58,13 +58,16 @@ A project is a list of steps, worked top to bottom. Every step has a name, optio
 | Type | What it tracks |
 | --- | --- |
 | **Cast-on** | A number of stitches, plus an optional method (e.g. long-tail) and needle size. |
-| **Increases** | A number of increases, plus an optional interval in rounds and a note on where they go (e.g. "at both edges"). |
-| **Decreases** | A number of decreases, plus an optional interval and note, like increases. |
+| **Increases** | A number of increases, plus an optional spacing in rounds or stitches and a note on where they go (e.g. "at both edges"). |
+| **Decreases** | A number of decreases, plus an optional spacing and note, like increases. |
 | **Plain rows** | A number of rows, or a length in centimeters, worked in all knit, all purl, 1K1P or 2K2P ribbing. |
 | **Pattern** | A number of repeats of a charted pattern, or a length in centimeters. See [Pattern grids](#pattern-grids). |
 | **Special** | Anything else, such as "Weave in ends". It is simply checked off. |
 
-Give increases or decreases an interval of at least 2, such as every 4 rounds, and the app also counts the rounds in between. The last round of each interval makes the increase or decrease.
+Increases and decreases can have a **Spacing**:
+
+- **By rounds**: every 2 or more rounds, such as every 4. The app also counts the rounds in between, and the last round of each interval makes the increase or decrease.
+- **By stitches**: the stitches between them, such as `6, 4x7` for *6 knit, M1L, 4× (7 knit, M1L)*, starting over after the last one. While you knit, the app tells you what comes next, like *Knit 7, then increase*, and which repeat you are in. Tap once for each increase or decrease.
 
 For plain rows and patterns you can tick **Track length in centimeters** to count the section by length instead of by rows or repeats.
 
@@ -75,6 +78,14 @@ A color can also have a **Name**: what the instructions call it, such as *Backgr
 A step picks any number of the project's colors, and each one gets its own ball next to the step.
 
 Tap the arrow on a card's step summary to see its steps. Tap a step to see its details.
+
+### Stitches on the needles
+
+The app works out how many stitches are on the needles from the steps of a part: it starts with the first cast-on, adds one stitch for each increase and takes one away for each decrease. While you knit, the current step shows them, like *70 stitches now · 78 at the end*, and every other step shows them in its details, like *68 → 78 stitches*.
+
+It stops where it can't know: after a special step, a second cast-on, or a chart with special stitches or with more increases than decreases or the other way round. Enter **Stitches after this step** in the step form to count on from there. Enter it too where the app gets it wrong, such as when one increase stands for a round of 8.
+
+If increases or decreases are spaced by stitches, the form also tells you whether they fit the stitches you have, taking each decrease to knit two stitches together unless the stitches you entered say otherwise.
 
 ### Parts
 

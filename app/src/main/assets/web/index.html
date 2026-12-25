@@ -279,7 +279,10 @@ const T = de ? {
   detail: { method: 'Methode', needle: 'Nadelstärke', shaping: 'Muster' }, rowPattern: 'Muster',
   count: 'Anzahl', length: 'Länge',
   round: (n, every) => 'Runde ' + n + ' von ' + every, now: { Increases: 'Jetzt zunehmen', Decreases: 'Jetzt abnehmen' },
-  every: 'Abstand', everyValue: n => 'Alle ' + n + ' Runden',
+  every: 'Abstand', everyValue: n => 'Alle ' + n + ' Runden', gapsValue: gaps => gaps + ' Maschen',
+  knitThen: { Increases: n => n + ' M stricken, dann zunehmen', Decreases: n => n + ' M stricken, dann abnehmen' },
+  needles: 'Maschen', now1: n => 'Jetzt ' + n, atStart: n => n + ' am Anfang', atEnd: n => n + ' am Ende', stitches: n => n + (n === 1 ? ' Masche' : ' Maschen'),
+  position: (n, type) => 'Wiederholung ' + n.repeat + ' von ' + n.repeats + ' · ' + (type === 'Increases' ? 'Zunahme ' : 'Abnahme ') + n.index + ' von ' + n.of,
   rows: 'Reihen', cm: 'cm', markDone: 'Erledigt', undo: 'Zurück', add: 'Hinzufügen', remove: 'Abziehen', decimal: ',',
   focus: 'Fokus', focusHint: 'Nur den aktuellen Schritt zeigen', closeFocus: 'Fokusmodus beenden'
 } : {
@@ -292,7 +295,10 @@ const T = de ? {
   detail: { method: 'Method', needle: 'Needle size', shaping: 'Pattern' }, rowPattern: 'Pattern',
   count: 'Count', length: 'Length',
   round: (n, every) => 'Round ' + n + ' of ' + every, now: { Increases: 'Increase now', Decreases: 'Decrease now' },
-  every: 'Interval', everyValue: n => 'Every ' + n + ' rounds',
+  every: 'Interval', everyValue: n => 'Every ' + n + ' rounds', gapsValue: gaps => gaps + ' stitches',
+  knitThen: { Increases: n => 'Knit ' + n + ', then increase', Decreases: n => 'Knit ' + n + ', then decrease' },
+  needles: 'Stitches', now1: n => n + ' now', atStart: n => n + ' at the start', atEnd: n => n + ' at the end', stitches: n => n + (n === 1 ? ' stitch' : ' stitches'),
+  position: (n, type) => 'Repeat ' + n.repeat + ' of ' + n.repeats + ' · ' + (type === 'Increases' ? 'increase ' : 'decrease ') + n.index + ' of ' + n.of,
   rows: 'rows', cm: 'cm', markDone: 'Done', undo: 'Undo', add: 'Add', remove: 'Subtract', decimal: '.',
   focus: 'Focus', focusHint: 'Show only the current step', closeFocus: 'Close focus mode'
 };
@@ -365,6 +371,26 @@ function buttons(step) {
     button('−' + label(dec), T.remove, minusOff, step, -1),
     button('+' + label(inc), T.add, plusOff, step, 1));
   return wrap;
+}
+
+// What comes next on increases or decreases spaced by stitches, and where in the repeats that is, unless the count says it already.
+const nextText = step => step.next.stitches ? T.knitThen[step.type](step.next.stitches) : T.now[step.type];
+const nextPosition = step => step.next.repeats > 1 && step.next.of > 1 ? T.position(step.next, step.type) : null;
+
+// The stitches on the needles over a step, like "68 → 78 stitches", or null when they are not known after it or are just a cast-on's.
+function stitchChange(count, type) {
+  const { before = null, after = null } = count || {};
+  if (after === null || before === null && type === 'CastOn') return null;
+  return (before === null || before === after ? '' : before + ' → ') + T.stitches(after);
+}
+// The same while the step is knitted, like "70 stitches now · 78 at the end".
+function needlesText(step) {
+  const { before = null, after = null, now = null } = step.needles || {};
+  if (step.type === 'CastOn' && before === null) return null;
+  const first = now === null ? before : now;
+  if (first === null) return after === null ? null : T.atEnd(T.stitches(after));
+  if (now !== null && now === after) return T.stitches(now);
+  return (now === null ? T.atStart : T.now1)(T.stitches(first)) + (after === null ? '' : ' · ' + T.atEnd(after));
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -637,6 +663,8 @@ function currentPanel(step) {
   heading.append(el('div', 'label', T.current), el('h3', '', step.name + ' · ' + T.types[step.type]));
   const details = detailLine(step, !balls.all);
   if (details) heading.append(el('div', 'details', details));
+  const needles = needlesText(step);
+  if (needles) heading.append(el('div', 'details', needles));
   top.append(heading);
   if (balls.box) top.append(balls.box);
   const focus = el('button', 'tofocus', T.focus);
@@ -652,6 +680,12 @@ function currentPanel(step) {
     panel.append(bar);
   }
   appendCounters(panel, step);
+  if (step.next) {
+    const next = el('div', 'counter'), position = nextPosition(step);
+    next.append(el('span', 'count', nextText(step)));
+    panel.append(next);
+    if (position) panel.append(el('div', 'details', position));
+  }
   return panel;
 }
 
@@ -701,6 +735,9 @@ function chips(step) {
   if (step.rowPattern) list.push([T.rowPattern, T.rowPatterns[step.rowPattern]]);
   if (step.type !== 'Special' && step.max) list.push([step.cm ? T.length : T.count, num(step, step.max) + ' ' + (step.cm ? T.cm : T.units[step.type])]);
   if (step.every) list.push([T.every, T.everyValue(step.every)]);
+  if (step.gaps) list.push([T.every, T.gapsValue(step.gaps)]);
+  const stitches = stitchChange(step.needles, step.type);
+  if (stitches) list.push([T.needles, stitches]);
   for (const d of step.details || []) if (d.k !== 'description') list.push([T.detail[d.k], d.v]);
   return list;
 }
@@ -850,6 +887,8 @@ function renderFocus(state) {
   heading.append(el('h3', '', step.name + ' · ' + T.types[step.type]));
   const details = detailLine(step, true);
   if (details) heading.append(el('div', 'details', details));
+  const needles = needlesText(step);
+  if (needles) heading.append(el('div', 'details', needles));
 
   // The counts over the grid, or in the middle of the window without one. A special step has only its button.
   const counts = el('div', 'fcounts');
@@ -858,6 +897,10 @@ function renderFocus(state) {
   else if (step.every) {
     const due = step.prog < step.max && step.round === step.every - 1;
     counts.append(el('span', 'count', T.round(step.round + 1, step.every) + (due ? ' · ' + T.now[step.type] : '')));
+  } else if (step.next) {
+    counts.append(el('span', 'count', nextText(step)));
+    const position = nextPosition(step);
+    if (position) heading.append(el('div', 'details', position));
   }
   const hasGrid = isPattern(step) && step.cols && step.rows;
   const area = el('div', 'farea');

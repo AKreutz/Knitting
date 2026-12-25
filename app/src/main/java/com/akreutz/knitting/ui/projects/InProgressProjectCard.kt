@@ -69,6 +69,9 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedPart
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.isDone
+import com.akreutz.knitting.data.nextShaping
+import com.akreutz.knitting.data.StitchCount
+import com.akreutz.knitting.data.stitchCounts
 import com.akreutz.knitting.data.progressTarget
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.data.weightedProgress
@@ -99,6 +102,7 @@ internal fun InProgressProjectCard(
     val active = tracking.active
     val steps = active?.steps.orEmpty()
     val current = steps.currentStep()
+    val stitches = stitchCounts(steps.map { it.step })
     // With no current step everything is done, so every step counts as previous.
     val currentIndex = steps.indexOfFirst { it.id == current?.id }.takeIf { it >= 0 } ?: steps.size
     val previous = steps.take(currentIndex)
@@ -163,6 +167,7 @@ internal fun InProgressProjectCard(
                 titleRes = R.string.previous_steps,
                 steps = previous,
                 colors = tracking.colors,
+                stitches = stitches,
                 stateKey = "$partKey-previous",
                 onCountStep = onCountStep,
             )
@@ -170,6 +175,7 @@ internal fun InProgressProjectCard(
                 CurrentStepPanel(
                     currentStep = current,
                     colors = tracking.colors,
+                    stitches = stitches,
                     doneText = stringResource(
                         if (doneCount < countable.size) R.string.part_steps_done else R.string.all_steps_done,
                     ),
@@ -182,6 +188,7 @@ internal fun InProgressProjectCard(
                 titleRes = R.string.next_steps,
                 steps = next,
                 colors = tracking.colors,
+                stitches = stitches,
                 stateKey = "$partKey-next",
                 onCountStep = onCountStep,
             )
@@ -240,6 +247,7 @@ private fun PartChips(
 private fun CurrentStepPanel(
     currentStep: TrackedStep?,
     colors: List<ProjectColor>,
+    stitches: Map<Long, StitchCount>,
     doneText: String,
     onCountStep: ((TrackedStep, Int) -> Unit)?,
     onPatternRowStep: ((TrackedStep, Int) -> Unit)?,
@@ -316,6 +324,9 @@ private fun CurrentStepPanel(
             if (details.isNotEmpty()) {
                 Text(text = details, style = MaterialTheme.typography.bodySmall)
             }
+            stitches[step.id]?.let { tracked.needlesText(it) }?.let {
+                Text(text = it, style = MaterialTheme.typography.bodySmall)
+            }
             val target = step.progressTarget()
             if (target != null) {
                 // A single check-off has nothing to show a bar for.
@@ -358,6 +369,17 @@ private fun CurrentStepPanel(
             val interval = step.shapingInterval
             if (step.usesShapingRounds() && interval != null && target != null && onPatternRowStep != null) {
                 ShapingRoundCounter(tracked, interval, target, onPatternRowStep, panelButtonColors())
+            }
+            tracked.nextShaping()?.let { next ->
+                AnimatedContent(
+                    targetState = next.instruction(step.type),
+                    transitionSpec = { countTransition() },
+                    label = "next shaping",
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                ) { shown ->
+                    Text(text = shown, style = MaterialTheme.typography.titleMedium)
+                }
+                next.position(step.type)?.let { Text(text = it, style = MaterialTheme.typography.bodySmall) }
             }
         }
         }
@@ -505,6 +527,7 @@ private fun CollapsibleSteps(
     @StringRes titleRes: Int,
     steps: List<TrackedStep>,
     colors: List<ProjectColor>,
+    stitches: Map<Long, StitchCount>,
     stateKey: String,
     onCountStep: ((TrackedStep, Int) -> Unit)?,
 ) {
@@ -536,6 +559,7 @@ private fun CollapsibleSteps(
                     step = tracked.step,
                     counter = tracked,
                     colors = colors,
+                    stitches = stitches[tracked.id],
                     onCountStep = onCountStep,
                     modifier = Modifier.padding(top = Spacing.sm),
                 )

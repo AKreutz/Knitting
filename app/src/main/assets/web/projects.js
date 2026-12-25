@@ -27,7 +27,21 @@ const TP = de ? {
   colorsFull: n => 'Ein Projekt kann bis zu ' + n + ' Farben haben.',
   copyTooMany: n => 'Nicht kopiert: Das Projekt hätte mehr als ' + n + ' Farben.',
   rows: 'Reihen', cols: 'Spalten', sizeHint: 'Bis zu 50 × 50',
-  incCount: 'Anzahl der Zunahmen', decCount: 'Anzahl der Abnahmen', interval: 'Jede n-te Runde (optional)',
+  incCount: 'Anzahl der Zunahmen', decCount: 'Anzahl der Abnahmen', interval: 'Jede n-te Runde (ab 2)',
+  spacing: 'Abstand', spacings: { none: 'Keiner', rounds: 'Nach Runden', stitches: 'Nach Maschen' }, gaps: 'Maschen dazwischen',
+  gapsHint: 'Zum Beispiel 6, 4x7: nach 6 Maschen, dann viermal nach 7',
+  gapsSummary: (n, type, stitches) => n + ' ' + (n === 1 ? { Increases: 'Zunahme', Decreases: 'Abnahme' }[type] : T.units[type]) +
+    ' pro Wiederholung, ' + stitches + (stitches === 1 ? ' Masche' : ' Maschen') + ' dazwischen',
+  gapsFit: (used, all) => used === all ? 'Passt genau zu den ' + all + ' Maschen.'
+    : used < all ? 'Braucht ' + used + ' der ' + all + ' Maschen, ' + (all - used) + ' bleiben übrig.'
+    : 'Braucht ' + used + ' Maschen, es gibt aber nur ' + all + '.',
+  stitchesAfter: 'Maschen nach diesem Schritt (optional)',
+  stitchesWorkedOut: (before, after) => T.stitches(before) + ' vor diesem Schritt, ' + after + ' danach. Gib nur eine Zahl ein, wenn das nicht stimmt.',
+  stitchesBefore: n => T.stitches(n) + ' vor diesem Schritt. Gib ein, wie viele es danach sind, um weiterzuzählen.',
+  stitchesTooFew: n => 'Vor diesem Schritt gibt es nur ' + T.stitches(n) + '.',
+  stitchesUnknown: 'Vor diesem Schritt nicht bekannt. Gib ein, wie viele es danach sind, um ab hier zu zählen.',
+  gapsRepeats: n => n + (n === 1 ? ' Wiederholung' : ' Wiederholungen'),
+  gapsUneven: n => 'Die Anzahl ist kein Vielfaches von ' + n + ', die letzte Wiederholung ist also unvollständig.',
   incPattern: 'Zunahmemuster (optional)', decPattern: 'Abnahmemuster (optional)',
   stitchCount: 'Maschenzahl', method: 'Methode (optional)', needle: 'Nadelstärke (optional)',
   stepDescription: 'Beschreibung (optional)', rowPattern: 'Muster',
@@ -70,7 +84,21 @@ const TP = de ? {
   colorsFull: n => 'A project can have up to ' + n + ' colors.',
   copyTooMany: n => 'Not copied: the project would have more than ' + n + ' colors.',
   rows: 'Rows', cols: 'Columns', sizeHint: 'Up to 50 × 50',
-  incCount: 'Number of increases', decCount: 'Number of decreases', interval: 'Every n-th round (optional)',
+  incCount: 'Number of increases', decCount: 'Number of decreases', interval: 'Every n-th round (2 or more)',
+  spacing: 'Spacing', spacings: { none: 'None', rounds: 'By rounds', stitches: 'By stitches' }, gaps: 'Stitches between',
+  gapsHint: 'For example 6, 4x7: after 6 stitches, then four times after 7',
+  gapsSummary: (n, type, stitches) => n + ' ' + (n === 1 ? { Increases: 'increase', Decreases: 'decrease' }[type] : T.units[type]) +
+    ' per repeat, ' + stitches + (stitches === 1 ? ' stitch' : ' stitches') + ' between them',
+  gapsFit: (used, all) => used === all ? 'Fits the ' + all + ' stitches exactly.'
+    : used < all ? 'Uses ' + used + ' of the ' + all + ' stitches, ' + (all - used) + ' left over.'
+    : 'Needs ' + used + ' stitches, but there are only ' + all + '.',
+  stitchesAfter: 'Stitches after this step (optional)',
+  stitchesWorkedOut: (before, after) => T.stitches(before) + ' before this step, ' + after + ' after it. Enter a number only if that is wrong.',
+  stitchesBefore: n => T.stitches(n) + ' before this step. Enter how many there are after it to keep counting.',
+  stitchesTooFew: n => 'There are only ' + T.stitches(n) + ' before this step.',
+  stitchesUnknown: 'Not known before this step. Enter how many there are after it to count from here.',
+  gapsRepeats: n => n + (n === 1 ? ' repeat' : ' repeats'),
+  gapsUneven: n => "The total isn't a multiple of " + n + ', so the last repeat is cut short.',
   incPattern: 'Increase pattern (optional)', decPattern: 'Decrease pattern (optional)',
   stitchCount: 'Stitch count', method: 'Method (optional)', needle: 'Needle size (optional)',
   stepDescription: 'Description (optional)', rowPattern: 'Pattern',
@@ -165,6 +193,18 @@ function textMm(t) {
   const [whole, fraction = ''] = t.split('.');
   return Number(whole || 0) * 10 + Number(fraction[0] || 0);
 }
+// The stitches before each increase or decrease of one repeat, read from text such as "6, 4x7", or null; as parseShapingGaps in the app.
+function parseGaps(t) {
+  const gaps = [];
+  for (const item of t.split(',')) {
+    const match = /^(?:(\d{1,3})\s*[x×*]\s*)?(\d{1,3})$/i.exec(item.trim());
+    if (!match) return null;
+    const times = Number(match[1] || 1);
+    if (times < 1 || gaps.length + times > 500) return null;
+    for (let i = 0; i < times; i++) gaps.push(Number(match[2]));
+  }
+  return gaps;
+}
 const cmShown = t => t.replace('.', T.decimal);
 
 // A step as the form edits it; a step of the server's JSON, or a new one without an id.
@@ -173,7 +213,10 @@ function formStep(s) {
     k: nextKey++, id: s.id ?? null, name: s.name || '', type: s.type || 'PlainRows', colorIds: s.colorIds || [],
     targetRows: text(s.targetRows), stitchCount: text(s.stitchCount), method: text(s.method), needleSize: text(s.needleSize),
     description: text(s.description), shapingCount: text(s.shapingCount), pattern: text(s.pattern),
-    shapingInterval: text(s.shapingInterval), rowPattern: s.rowPattern || 'AllKnit',
+    shapingInterval: text(s.shapingInterval), shapingGaps: text(s.shapingGaps),
+    stitchesAfter: text(s.stitchesAfter),
+    // Which of the two the form shows and saves.
+    spacing: s.shapingGaps ? 'stitches' : s.shapingInterval ? 'rounds' : 'none', rowPattern: s.rowPattern || 'AllKnit',
     patternRows: text(s.patternRows), patternColumns: text(s.patternColumns),
     // Like the app's form: one repeat to start with.
     patternRepeats: s.patternRepeats == null ? '1' : String(s.patternRepeats),
@@ -191,7 +234,8 @@ function stepBody(s) {
   const body = {
     id: s.id, name: s.name, type: s.type, colorIds: s.colorIds, targetRows: int(s.targetRows), stitchCount: int(s.stitchCount),
     method: s.method, needleSize: s.needleSize, description: s.description, shapingCount: int(s.shapingCount),
-    pattern: s.pattern, shapingInterval: int(s.shapingInterval), rowPattern: s.rowPattern,
+    pattern: s.pattern, shapingInterval: s.spacing === 'rounds' ? int(s.shapingInterval) : null,
+    shapingGaps: s.spacing === 'stitches' ? s.shapingGaps : null, stitchesAfter: int(s.stitchesAfter), rowPattern: s.rowPattern,
     patternRows: int(s.patternRows), patternColumns: int(s.patternColumns), patternRepeats: int(s.patternRepeats),
     trackInCm: s.trackInCm, targetMm: textMm(s.cm)
   };
@@ -232,7 +276,7 @@ function editorState(data, hash) {
     hash, id: data ? data.id : null, revision: data ? data.revision : null,
     name: data ? data.name : '', description: data ? data.description || '' : '', parts,
     // The project's colors, which the steps and grids refer to: [{ id, name, role, shade }], added ones with negative ids.
-    colors: data ? data.colors || [] : [], onColors: [],
+    colors: data ? data.colors || [] : [], onColors: [], onStitches: [],
     showParts: !onePiece, open: new Set(), marked: null, nameTouched: !!data,
     msg: null, saving: false, retry: false, copy: null, discarded: false
   };
@@ -254,7 +298,11 @@ function stepErrors(s) {
       if (s.trackInCm ? !length() : !positive(s.patternRepeats)) bad.push(s.trackInCm ? 'cm' : 'patternRepeats');
       break;
     }
-    case 'Increases': case 'Decreases': if (!positive(s.shapingCount)) bad.push('shapingCount'); break;
+    case 'Increases': case 'Decreases':
+      if (!positive(s.shapingCount)) bad.push('shapingCount');
+      if (s.spacing === 'rounds' && !(int(s.shapingInterval) >= 2)) bad.push('shapingInterval');
+      if (s.spacing === 'stitches' && !parseGaps(s.shapingGaps)) bad.push('shapingGaps');
+      break;
     case 'CastOn': if (!positive(s.stitchCount)) bad.push('stitchCount'); break;
     case 'Special': break;
     default: if (s.trackInCm ? !length() : !positive(s.targetRows)) bad.push(s.trackInCm ? 'cm' : 'targetRows');
@@ -271,13 +319,15 @@ function stepSummary(s) {
   const amount = (value, unit) => int(value) > 0 ? value + ' ' + unit : null;
   if (s.type === 'CastOn') details.push(amount(s.stitchCount, T.units.CastOn), s.method.trim(), s.needleSize.trim());
   else if (s.type === 'Increases' || s.type === 'Decreases') {
-    details.push(amount(s.shapingCount, T.units[s.type]), int(s.shapingInterval) >= 2 ? T.everyValue(int(s.shapingInterval)) : null, s.pattern.trim());
+    const spacing = s.spacing === 'rounds' && int(s.shapingInterval) >= 2 ? T.everyValue(int(s.shapingInterval))
+      : s.spacing === 'stitches' && parseGaps(s.shapingGaps) ? T.gapsValue(s.shapingGaps.trim()) : null;
+    details.push(amount(s.shapingCount, T.units[s.type]), spacing, s.pattern.trim());
   } else if (s.type === 'PlainRows') details.push(s.trackInCm ? cm : amount(s.targetRows, T.units.PlainRows));
   else if (s.type === 'Pattern') {
     details.push(s.patternRows && s.patternColumns ? s.patternRows + ' × ' + s.patternColumns : null,
       s.trackInCm ? cm : amount(s.patternRepeats, T.units.Pattern));
   } else details.push(s.description.trim().split('\n')[0]);
-  return [T.types[s.type], detailLine({
+  return [T.types[s.type], s.type === 'CastOn' ? null : stitchChange(stitchesOf(s), s.type), detailLine({
     rowPattern: s.type === 'PlainRows' ? s.rowPattern : null, details: details.map(v => ({ v })), color: ed.colors.filter(c => s.colorIds.includes(c.id)).map(colorLabel).join(' / ')
   }, true)].filter(Boolean).join(' · ');
 }
@@ -293,6 +343,34 @@ function shownGrid(s) {
     stitches: resizeCells(g.stitches, g.rows, g.cols, rows, cols), colors: resizeCells(g.colors, g.rows, g.cols, rows, cols),
     guides: resizeGuides(g.guides, g.rows, g.cols, rows, cols)
   };
+}
+
+// The stitches on the needles before and after each of a part's steps, null where not known; as stitchCounts in the app.
+// With the step own given, what is entered for the stitches after it is left out.
+function stitchCounts(steps, own) {
+  let stitches = null, castOn = false;
+  return steps.map(s => {
+    const before = stitches, count = int(s.shapingCount);
+    let after = s === own ? null : int(s.stitchesAfter);
+    if (after === null) {
+      if (s.type === 'CastOn') after = !castOn || before === 0 ? int(s.stitchCount) : null;
+      else if (s.type === 'Increases') after = before === null || !count ? null : before + count;
+      else if (s.type === 'Decreases') after = before === null || !count || count > before ? null : before - count;
+      else if (s.type === 'PlainRows') after = before;
+      else if (s.type === 'Pattern') {
+        const g = shownGrid(s), cells = [...(g && g.stitches || '')].map(c => parseInt(c, 36));
+        const number = list => cells.filter(v => list.includes(v)).length;
+        after = !cells.includes(12) && number([4, 8, 9]) === number([5, 6]) ? before : null;
+      }
+    }
+    if (s.type === 'CastOn' || after !== null) castOn = true;
+    stitches = after;
+    return { before, after };
+  });
+}
+function stitchesOf(s, own) {
+  const part = ed.parts.find(p => p.steps.includes(s));
+  return part ? stitchCounts(part.steps, own ? s : null)[part.steps.indexOf(s)] : { before: null, after: null };
 }
 
 const painted = g => !!g && contentCount(g) > 0;
@@ -359,6 +437,7 @@ function renderEditor(focus) {
   let selection = null;
   if (!focus && key) try { if (typeof active.selectionStart === 'number') selection = [active.selectionStart, active.selectionEnd]; } catch (err) {}
   ed.onColors = [];
+  ed.onStitches = [];
   const root = el('div', 'ed');
   root.append(projectFields(), colorsView(), partsView(), saveBar());
   $('content').replaceChildren(root);
@@ -766,6 +845,7 @@ function stepView(p, s, j) {
   if (isOpen) row.append(stepFields(p, s, marks, update));
   update();
   ed.onColors.push(update);
+  ed.onStitches.push(update);
   return row;
 }
 
@@ -802,7 +882,30 @@ function moveSelect(p, s) {
 function stepFields(p, s, marks, update) {
   const box = el('div', 'efields');
   const k = 's' + s.k + '-';
-  const changed = () => { edited(); update(); };
+  // What the form understood of the stitches between increases or decreases.
+  const gapsHint = el('p', 'hint wide'), stitchesHint = el('p', 'hint wide');
+  const showGaps = () => {
+    const gaps = parseGaps(s.shapingGaps), count = int(s.shapingCount);
+    if (!gaps) { gapsHint.textContent = TP.gapsHint; return; }
+    const summary = TP.gapsSummary(gaps.length, s.type, gaps.reduce((a, b) => a + b, 0));
+    gapsHint.textContent = !count ? summary : count % gaps.length === 0 ? summary + ' · ' + TP.gapsRepeats(count / gaps.length)
+      : summary + '. ' + TP.gapsUneven(gaps.length);
+    const { before } = stitchesOf(s), entered = int(s.stitchesAfter);
+    if (!count || before === null) return;
+    // Decreases knit together one stitch more than they take away, which is one unless the stitches entered say otherwise.
+    const gone = entered === null ? 0 : before - entered, removed = gone > 0 && gone % count === 0 ? gone / count : 1;
+    let used = s.type === 'Decreases' ? count * (removed + 1) : 0;
+    for (let i = 0; i < count; i++) used += gaps[i % gaps.length];
+    gapsHint.append(el('br'), TP.gapsFit(used, before));
+  };
+  const showStitches = () => {
+    const { before, after } = stitchesOf(s, true);
+    stitchesHint.textContent = before === null ? TP.stitchesUnknown
+      : s.type === 'Decreases' && int(s.shapingCount) > before ? TP.stitchesTooFew(before)
+      : after === null ? TP.stitchesBefore(before) : TP.stitchesWorkedOut(before, after);
+  };
+  // Steps after this one start with its stitches, so all that show them follow.
+  const changed = () => { edited(); ed.onStitches.forEach(f => f()); };
   const textField = (label, prop, className, multiline) => {
     const input = textInput(s[prop], k + prop, i => { s[prop] = i.value; changed(); }, multiline);
     marks[prop] = input;
@@ -846,8 +949,17 @@ function stepFields(p, s, marks, update) {
     box.append(size, el('p', 'hint wide', TP.sizeHint));
   } else if (s.type === 'Increases' || s.type === 'Decreases') {
     const increases = s.type === 'Increases';
-    box.append(numberField(increases ? TP.incCount : TP.decCount, 'shapingCount'), numberField(TP.interval, 'shapingInterval'),
-      textField(increases ? TP.incPattern : TP.decPattern, 'pattern', 'wide'));
+    box.append(numberField(increases ? TP.incCount : TP.decCount, 'shapingCount'),
+      selectField(TP.spacing, 'spacing', ['none', 'rounds', 'stitches'], TP.spacings, select => {
+        s.spacing = select.value;
+        edited();
+        renderEditor(k + 'spacing');
+      }));
+    if (s.spacing === 'rounds') box.append(numberField(TP.interval, 'shapingInterval'));
+    if (s.spacing === 'stitches') {
+      box.append(textField(TP.gaps, 'shapingGaps'), gapsHint);
+    }
+    box.append(textField(increases ? TP.incPattern : TP.decPattern, 'pattern', 'wide'));
   } else if (s.type === 'CastOn') {
     box.append(numberField(TP.stitchCount, 'stitchCount'), textField(TP.method, 'method'), textField(TP.needle, 'needleSize'));
   } else if (s.type === 'Special') {
@@ -882,6 +994,11 @@ function stepFields(p, s, marks, update) {
     } else if (s.type === 'Pattern') box.append(numberField(TP.repeats, 'patternRepeats'));
     else box.append(numberField(TP.targetRows, 'targetRows'));
   }
+  // A cast-on that starts the part already says how many stitches there are.
+  if (s.type !== 'CastOn' || p.steps[0] !== s || s.stitchesAfter) box.append(numberField(TP.stitchesAfter, 'stitchesAfter'), stitchesHint);
+  const showHints = () => { showGaps(); showStitches(); };
+  showHints();
+  ed.onStitches.push(showHints);
   const gridBox = el('div', 'egrid wide'), colorsDrawn = ed.colors.length;
   const drawGrid = () => {
     const g = shownGrid(s);
@@ -901,6 +1018,7 @@ function stepFields(p, s, marks, update) {
           s.grid = grid;
           s.gridEdited = true;
           edited();
+          ed.onStitches.forEach(f => f());
           // A copied or imported grid brings its size, and undoing it takes it back: the fields follow the history.
           const shown = s.gridUi.history.current;
           // Pasted cells may have added colors to the project, which the whole form shows.

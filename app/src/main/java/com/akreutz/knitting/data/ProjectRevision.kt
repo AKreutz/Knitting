@@ -43,6 +43,7 @@ fun projectRevision(project: Project, parts: List<Part>, steps: List<Step>, colo
             field(step.id); field(step.projectId); field(step.partId); field(step.name); field(step.type)
             field(step.colorIds); field(step.targetRows); field(step.stitchCount); field(step.method)
             field(step.needleSize); field(step.shapingCount); field(step.pattern); field(step.shapingInterval)
+            field(step.shapingGaps); field(step.stitchesAfter)
             field(step.patternRows); field(step.patternColumns); field(step.patternRepeats)
             field(step.patternStitches); field(step.patternColors); field(step.patternColorIds)
             field(step.patternGuides)

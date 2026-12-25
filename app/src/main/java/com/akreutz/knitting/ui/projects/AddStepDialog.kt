@@ -39,8 +39,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,6 +58,9 @@ import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.StepInput
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.mmToText
+import com.akreutz.knitting.data.parseShapingGaps
+import com.akreutz.knitting.data.stitchCounts
+import com.akreutz.knitting.data.stitchesWorked
 import com.akreutz.knitting.data.textToMm
 import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.data.paintedGrid
@@ -81,6 +86,13 @@ internal fun StepType.labelRes(): Int = when (this) {
     StepType.Special -> R.string.step_type_special
 }
 
+/** How the form spaces increases and decreases; a step only stores the interval or the gaps it leads to. */
+private enum class ShapingSpacing(@StringRes val labelRes: Int) {
+    None(R.string.shaping_spacing_none),
+    ByRounds(R.string.shaping_spacing_rounds),
+    ByStitches(R.string.shaping_spacing_stitches),
+}
+
 @Composable
 fun AddStepDialog(
     stepNumber: Int,
@@ -92,6 +104,8 @@ fun AddStepDialog(
     colors: List<ProjectColor> = emptyList(),
     /** The project's other steps; the grids of the pattern steps among them can be copied. */
     otherSteps: List<NewStep> = emptyList(),
+    /** The steps before this one in its part, which tell how many stitches it starts with. */
+    stepsBefore: List<NewStep> = emptyList(),
     @StringRes titleRes: Int = R.string.add_step_title,
     @StringRes confirmRes: Int = R.string.add,
 ) {
@@ -107,6 +121,17 @@ fun AddStepDialog(
     var shapingCount by rememberSaveable { mutableStateOf(initial?.shapingCount?.toString().orEmpty()) }
     var pattern by rememberSaveable { mutableStateOf(initial?.pattern.orEmpty()) }
     var shapingInterval by rememberSaveable { mutableStateOf(initial?.shapingInterval?.toString().orEmpty()) }
+    var shapingGaps by rememberSaveable { mutableStateOf(initial?.shapingGaps.orEmpty()) }
+    var stitchesAfter by rememberSaveable { mutableStateOf(initial?.stitchesAfter?.toString().orEmpty()) }
+    var spacing by rememberSaveable {
+        mutableStateOf(
+            when {
+                initial?.shapingGaps != null -> ShapingSpacing.ByStitches
+                initial?.shapingInterval != null -> ShapingSpacing.ByRounds
+                else -> ShapingSpacing.None
+            },
+        )
+    }
     var rowPattern by rememberSaveable { mutableStateOf(initial?.rowPattern ?: RowPattern.AllKnit) }
     var gridRows by rememberSaveable { mutableStateOf(initial?.patternRows?.toString().orEmpty()) }
     var gridColumns by rememberSaveable { mutableStateOf(initial?.patternColumns?.toString().orEmpty()) }
@@ -131,6 +156,13 @@ fun AddStepDialog(
     var grid by rememberSaveable { mutableStateOf(initialGrid) }
     val fittedGrid = gridSize?.let { (r, c) -> grid?.resizedTo(r, c) }
     val gridChanged = grid?.withoutUnusedColors()?.takeIf { it.contentCount > 0 } != initialGrid
+    // A spacing that was picked has to be filled in.
+    val spacingValid = when {
+        type != StepType.Increases && type != StepType.Decreases -> true
+        spacing == ShapingSpacing.ByRounds -> (shapingInterval.toIntOrNull() ?: 0) >= 2
+        spacing == ShapingSpacing.ByStitches -> parseShapingGaps(shapingGaps) != null
+        else -> true
+    }
     val newStep = StepInput(
         name = name,
         type = type,
@@ -142,14 +174,20 @@ fun AddStepDialog(
         description = description,
         shapingCount = shaping,
         pattern = pattern,
-        shapingInterval = shapingInterval.toIntOrNull(),
+        shapingInterval = shapingInterval.toIntOrNull().takeIf { spacing == ShapingSpacing.ByRounds },
+        shapingGaps = shapingGaps.takeIf { spacing == ShapingSpacing.ByStitches },
+        stitchesAfter = stitchesAfter.toIntOrNull(),
         rowPattern = rowPattern,
         patternRows = gridRows.toIntOrNull(),
         patternColumns = gridColumns.toIntOrNull(),
         patternRepeats = repeats,
         trackInCm = trackInCm,
         targetMm = lengthMm,
-    ).toNewStep(grid)
+    ).toNewStep(grid).takeIf { spacingValid }
+
+    val startStitches = stitchCounts(stepsBefore).lastOrNull()?.after
+    // What the app works out itself, whatever is entered for it.
+    val endStitches = newStep?.let { stitchCounts(stepsBefore + it.copy(stitchesAfter = null)).last().after }
 
     val hasLength = type == StepType.Pattern || type == StepType.PlainRows
     var confirmGridLoss by rememberSaveable { mutableStateOf(false) }
@@ -232,11 +270,30 @@ fun AddStepDialog(
                         onValueChange = { shapingCount = it },
                         labelRes = if (increases) R.string.step_increase_count else R.string.step_decrease_count,
                     )
-                    NumberField(
-                        value = shapingInterval,
-                        onValueChange = { shapingInterval = it },
-                        labelRes = R.string.step_shaping_interval_optional,
+                    EnumDropdown(
+                        labelRes = R.string.step_shaping_spacing,
+                        selected = spacing,
+                        options = ShapingSpacing.entries,
+                        optionLabelRes = ShapingSpacing::labelRes,
+                        onSelect = { spacing = it },
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    when (spacing) {
+                        ShapingSpacing.None -> Unit
+                        ShapingSpacing.ByRounds -> NumberField(
+                            value = shapingInterval,
+                            onValueChange = { shapingInterval = it },
+                            labelRes = R.string.step_shaping_interval,
+                        )
+                        ShapingSpacing.ByStitches -> ShapingGapsField(
+                            value = shapingGaps,
+                            onValueChange = { shapingGaps = it },
+                            count = shaping,
+                            increases = increases,
+                            available = startStitches,
+                            stitchesAfter = stitchesAfter.toIntOrNull(),
+                        )
+                    }
                     OutlinedTextField(
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         value = pattern,
@@ -319,6 +376,18 @@ fun AddStepDialog(
                         labelRes = R.string.step_target_rows,
                     )
                 }
+            }
+        }
+        // A cast-on that starts the part already says how many stitches there are.
+        if (type != StepType.CastOn || stepsBefore.isNotEmpty() || stitchesAfter.isNotEmpty()) {
+            FormSection(stringResource(R.string.section_stitches)) {
+                StitchesAfterField(
+                    value = stitchesAfter,
+                    onValueChange = { stitchesAfter = it },
+                    before = startStitches,
+                    after = endStitches,
+                    tooFew = type == StepType.Decreases && startStitches != null && (shaping ?: 0) > startStitches,
+                )
             }
         }
         if (type == StepType.Pattern) {
@@ -526,6 +595,82 @@ private fun <T> EnumDropdown(
             }
         }
     }
+}
+
+/** The stitches between increases or decreases, with what the form understood of them, and of [count] of them, below. */
+@Composable
+private fun ShapingGapsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    count: Int?,
+    increases: Boolean,
+    /** The stitches on the needles before the step, to check that the spacing fits them, and those entered for after it. */
+    available: Int?,
+    stitchesAfter: Int?,
+) {
+    val gaps = parseShapingGaps(value)
+    val hint = if (gaps == null) {
+        stringResource(R.string.shaping_gaps_hint)
+    } else {
+        val perRepeat = pluralStringResource(if (increases) R.plurals.increases_count else R.plurals.decreases_count, gaps.size, gaps.size)
+        val summary = stringResource(
+            R.string.shaping_gaps_summary, perRepeat, pluralStringResource(R.plurals.stitches_count, gaps.sum(), gaps.sum()),
+        )
+        when {
+            count == null || count == 0 -> summary
+            count % gaps.size == 0 -> {
+                val repeats = count / gaps.size
+                summary + " · " + pluralStringResource(R.plurals.pattern_repeats_count, repeats, repeats)
+            }
+            else -> summary + ". " + stringResource(R.string.shaping_gaps_uneven, gaps.size)
+        }
+    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(R.string.step_shaping_gaps)) },
+        supportingText = {
+            Column {
+                Text(hint)
+                if (gaps != null && count != null && count > 0 && available != null) {
+                    // Decreases that take away more than one stitch each show in the stitches entered for after the step.
+                    val removed = stitchesAfter?.let { available - it }?.takeIf { it > 0 && it % count == 0 }?.div(count) ?: 1
+                    val worked = stitchesWorked(gaps, count, decreases = !increases, removed = removed)
+                    Text(
+                        text = when {
+                            worked == available -> stringResource(R.string.shaping_fits, available)
+                            worked < available -> stringResource(R.string.shaping_leaves, worked, available, available - worked)
+                            else -> stringResource(R.string.shaping_too_long, worked, available)
+                        },
+                        color = if (worked > available) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    )
+                }
+            }
+        },
+        isError = value.isNotBlank() && gaps == null,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** The stitches after the step, for where the app can't work them out from those [before] it or gets them wrong. */
+@Composable
+private fun StitchesAfterField(value: String, onValueChange: (String) -> Unit, before: Int?, after: Int?, tooFew: Boolean) {
+    val hint = when {
+        before == null -> stringResource(R.string.stitches_unknown)
+        tooFew -> stringResource(R.string.stitches_too_few, pluralStringResource(R.plurals.stitches_count, before, before))
+        after == null -> pluralStringResource(R.plurals.stitches_count, before, before).let { stringResource(R.string.stitches_before, it) }
+        else -> stringResource(R.string.stitches_worked_out, pluralStringResource(R.plurals.stitches_count, before, before), after)
+    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValueChange(it.filter(Char::isDigit).take(5)) },
+        label = { Text(stringResource(R.string.step_stitches_after)) },
+        supportingText = { Text(hint, color = if (tooFew) MaterialTheme.colorScheme.error else Color.Unspecified) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** Switches a plain rows or pattern step between tracking its length in rows or repeats and in centimeters. */

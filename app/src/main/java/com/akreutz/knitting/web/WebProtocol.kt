@@ -5,13 +5,17 @@ import com.akreutz.knitting.data.ActiveProject
 import com.akreutz.knitting.data.PaintedGrid
 import com.akreutz.knitting.data.ProjectColor
 import com.akreutz.knitting.data.Step
+import com.akreutz.knitting.data.StitchCount
+import com.akreutz.knitting.data.stitchesNow
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.completedFraction
 import com.akreutz.knitting.data.decrement
 import com.akreutz.knitting.data.increment
+import com.akreutz.knitting.data.nextShaping
 import com.akreutz.knitting.data.parseColorIds
 import com.akreutz.knitting.data.progressTarget
+import com.akreutz.knitting.data.shapingGapList
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.ui.projects.names
 import com.akreutz.knitting.ui.projects.yarnColorOrNull
@@ -34,7 +38,9 @@ data class WebStep(val stepId: Long, val delta: Int)
  * its colors, which the digits count from 1, as `"customColors"`, and its guide lines as `"guides"` (`[[row, column, row, column], …]`, see
  * ProjectProtocol),
  * `"row"` and `"rows"` on pattern steps, `"round"` and `"every"` (rounds since the last one, and the interval) on
- * increases and decreases worked every few rounds, and `"cm": true` when the counts are millimeters; `{"project": null}` when no
+ * increases and decreases worked every few rounds, `"gaps"` (the stitches before each one as entered, e.g. "6, 4x7") on those spaced
+ * by stitches, with `"next"` (`{"stitches", "repeat", "repeats", "index", "of"}`, see NextShaping) until they are done, `"needles"` (`{"before", "after", "now"}`, the
+ * stitches on the needles, each only where known), and `"cm": true` when the counts are millimeters; `{"project": null}` when no
  * project is in progress. `inc` and `dec` are how much one tap adds or removes, as for the watch.
  *
  * Browser to phone: a form body `step=<id>&delta=1|-1`.
@@ -42,14 +48,14 @@ data class WebStep(val stepId: Long, val delta: Int)
 object WebProtocol {
     fun encode(active: ActiveProject?): String {
         if (active == null) return """{"project":null}"""
-        val steps = active.steps.joinToString(",") { encode(it, it.id == active.current?.id, active.colors) }
+        val steps = active.steps.joinToString(",") { encode(it, it.id == active.current?.id, active.colors, active.stitches[it.id]) }
         val description = active.project.description?.let(::quote) ?: "null"
         val part = active.partLabel?.let(::quote) ?: "null"
         val progress = active.progress?.let { "%.4f".format(Locale.ROOT, it) } ?: "null"
         return """{"project":${quote(active.project.name)},"part":$part,"description":$description,"progress":$progress,"steps":[$steps]}"""
     }
 
-    private fun encode(tracked: TrackedStep, current: Boolean, projectColors: List<ProjectColor>): String {
+    private fun encode(tracked: TrackedStep, current: Boolean, projectColors: List<ProjectColor>, stitches: StitchCount?): String {
         val step = tracked.step
         val pattern = step.type == StepType.Pattern
         // A tap on a pattern moves a row and on a shaping step with an interval a round, never the count itself.
@@ -90,6 +96,17 @@ object WebProtocol {
         if (step.usesShapingRounds()) {
             fields += """"round":${tracked.patternRow}"""
             fields += """"every":${step.shapingInterval}"""
+        }
+        if (step.shapingGapList() != null) {
+            fields += """"gaps":${quote(step.shapingGaps.orEmpty())}"""
+            tracked.nextShaping()?.let {
+                fields += """"next":{"stitches":${it.stitches},"repeat":${it.repeat},"repeats":${it.repeats},"index":${it.index},"of":${it.perRepeat}}"""
+            }
+        }
+        if (stitches != null) {
+            val known = listOf("before" to stitches.before, "after" to stitches.after, "now" to tracked.stitchesNow(stitches))
+                .filter { it.second != null }
+            if (known.isNotEmpty()) fields += """"needles":${known.joinToString(",", "{", "}") { (key, value) -> """"$key":$value""" }}"""
         }
         if (step.trackInCm) fields += """"cm":true"""
         val stepYarns = projectColors.yarns(step.colorIds)

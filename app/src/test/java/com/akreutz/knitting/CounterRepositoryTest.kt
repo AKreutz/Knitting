@@ -15,7 +15,9 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.counterAfterPatternRowStep
 import com.akreutz.knitting.data.counterAfterSettingProgress
+import com.akreutz.knitting.data.NextShaping
 import com.akreutz.knitting.data.counterAfterShapingRound
+import com.akreutz.knitting.data.nextShaping
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -72,6 +74,20 @@ class CounterRepositoryTest {
     @Test
     fun settingTheShapingCountByHandRestartsTheRound() {
         assertEquals(CounterValue(2, 0), decreases(progress = 1, round = 2).counterAfterSettingProgress(2))
+    }
+
+    @Test
+    fun stitchesBetweenShapingStartOverWithEachRepeat() {
+        fun next(progress: Int, count: Int = 10) = TrackedStep(
+            Step(projectId = 1, name = "Yoke", type = StepType.Increases, shapingCount = count, shapingGaps = "6, 4x7"),
+            progress = progress,
+        ).nextShaping()
+        assertEquals(NextShaping(6, repeat = 1, repeats = 2, index = 1, perRepeat = 5), next(0))
+        assertEquals(NextShaping(7, repeat = 1, repeats = 2, index = 5, perRepeat = 5), next(4))
+        assertEquals(NextShaping(6, repeat = 2, repeats = 2, index = 1, perRepeat = 5), next(5))
+        assertNull(next(10))
+        assertEquals(3, next(0, count = 11)?.repeats)
+        assertNull(decreases().nextShaping())
     }
 
     @Test

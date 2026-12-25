@@ -133,6 +133,8 @@ class MigrationTest {
             assertEquals(9 to 0, counters(body.id))
             assertFalse(body.trackInCm)
             assertNull(body.shapingInterval)
+            assertNull(body.shapingGaps)
+            assertNull(body.stitchesAfter)
             assertEquals(listOf(3, 5, 8, 9), listOf(cable, body, colorwork, untyped).map { it.position })
         } finally {
             db.close()

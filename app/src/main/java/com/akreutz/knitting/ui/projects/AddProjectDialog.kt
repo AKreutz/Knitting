@@ -56,6 +56,7 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.adopting
 import com.akreutz.knitting.data.mapColors
 import com.akreutz.knitting.data.paintedGrid
+import com.akreutz.knitting.data.stitchCounts
 import com.akreutz.knitting.data.toNewStep
 import com.akreutz.knitting.data.usedColorIds
 import com.akreutz.knitting.ui.theme.KnittingTheme
@@ -242,12 +243,15 @@ internal fun AddProjectDialog(
                         },
                     )
                 }
+                val stitches = stitchCounts(part.steps.map { it.newStep() })
                 part.steps.forEachIndexed { index, formStep ->
                     val shown = formStep.newStep()
                     FormStepRow(
                         name = shown.name.trim(),
                         type = shown.type,
-                        onClick = { stepBeingEdited = part.key to index },
+                        stitches = if (shown.type == StepType.CastOn) null else stitches[index].changeText(shown.type),
+                        // A second step tapped while the form of the first is opening would get the first one's fields.
+                        onClick = { if (stepBeingEdited == null) stepBeingEdited = part.key to index },
                         onMoveUp = if (index > 0) ({ updatePart(part.key) { it.copy(steps = it.steps.moved(index, index - 1)) } }) else null,
                         onMoveDown = if (index < part.steps.lastIndex) {
                             { updatePart(part.key) { it.copy(steps = it.steps.moved(index, index + 1)) } }
@@ -326,6 +330,7 @@ internal fun AddProjectDialog(
         } else {
             AddStepDialog(
                 stepNumber = part.steps.size + 1,
+                stepsBefore = part.steps.map { it.newStep() },
                 colors = colors,
                 otherSteps = allSteps.map { it.newStep() },
                 onDismiss = { addStepTo = null },
@@ -344,6 +349,7 @@ internal fun AddProjectDialog(
         } else {
             AddStepDialog(
                 stepNumber = 0,
+                stepsBefore = parts.first { it.key == key }.steps.take(index).map { it.newStep() },
                 initial = current.newStep(),
                 colors = colors,
                 otherSteps = allSteps.filter { it !== current }.map { it.newStep() },
@@ -431,6 +437,7 @@ private fun FormPartHeader(
 private fun FormStepRow(
     name: String,
     type: StepType,
+    stitches: String?,
     onClick: () -> Unit,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
@@ -455,7 +462,7 @@ private fun FormStepRow(
             ) {
                 Text(text = name, style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    text = stringResource(type.labelRes()),
+                    text = listOfNotNull(stringResource(type.labelRes()), stitches).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

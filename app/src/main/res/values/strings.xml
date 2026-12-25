@@ -234,7 +234,16 @@
         <item quantity="one">%1$d / %2$d row</item>
         <item quantity="other">%1$d / %2$d rows</item>
     </plurals>
-    <string name="step_shaping_interval_optional">Every n-th round (optional)</string>
+    <string name="step_shaping_spacing">Spacing</string>
+    <string name="shaping_spacing_none">None</string>
+    <string name="shaping_spacing_rounds">By rounds</string>
+    <string name="shaping_spacing_stitches">By stitches</string>
+    <string name="step_shaping_interval">Every n-th round (2 or more)</string>
+    <string name="step_shaping_gaps">Stitches between</string>
+    <string name="shaping_gaps_hint">For example 6, 4x7: after 6 stitches, then four times after 7</string>
+    <string name="shaping_gaps_summary">%1$s per repeat, %2$s between them</string>
+    <string name="shaping_gaps_uneven">The total isn\'t a multiple of %1$d, so the last repeat is cut short.</string>
+    <string name="shaping_gaps_value">%1$s stitches</string>
     <string name="detail_shaping_interval">Interval</string>
     <plurals name="shaping_interval_value">
         <item quantity="one">Every round</item>
@@ -243,6 +252,10 @@
     <string name="shaping_round_progress">Round %1$d of %2$d</string>
     <string name="shaping_increase_now">Increase now</string>
     <string name="shaping_decrease_now">Decrease now</string>
+    <string name="shaping_knit_then_increase">Knit %1$d, then increase</string>
+    <string name="shaping_knit_then_decrease">Knit %1$d, then decrease</string>
+    <string name="shaping_increase_position">Repeat %1$d of %2$d · increase %3$d of %4$d</string>
+    <string name="shaping_decrease_position">Repeat %1$d of %2$d · decrease %3$d of %4$d</string>
     <string name="add_count">+%1$s</string>
     <string name="remove_count">−%1$s</string>
     <plurals name="stitches_count">
@@ -256,4 +269,17 @@
         <item quantity="one">%1$d row</item>
         <item quantity="other">%1$d rows</item>
     </plurals>
+    <string name="section_stitches">Stitches on the needles</string>
+    <string name="detail_stitches">Stitches</string>
+    <string name="step_stitches_after">Stitches after this step (optional)</string>
+    <string name="stitches_worked_out">%1$s before this step, %2$d after it. Enter a number only if that is wrong.</string>
+    <string name="stitches_before">%1$s before this step. Enter how many there are after it to keep counting.</string>
+    <string name="stitches_too_few">There are only %1$s before this step.</string>
+    <string name="stitches_unknown">Not known before this step. Enter how many there are after it to count from here.</string>
+    <string name="stitches_now">%1$s now</string>
+    <string name="stitches_at_start">%1$s at the start</string>
+    <string name="stitches_at_end">%1$s at the end</string>
+    <string name="shaping_fits">Fits the %1$d stitches exactly.</string>
+    <string name="shaping_leaves">Uses %1$d of the %2$d stitches, %3$d left over.</string>
+    <string name="shaping_too_long">Needs %1$d stitches, but there are only %2$d.</string>
 </resources>

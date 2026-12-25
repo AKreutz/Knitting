@@ -50,7 +50,9 @@ import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.Tap
 import com.akreutz.knitting.data.isDone
 import com.akreutz.knitting.data.progressTarget
+import com.akreutz.knitting.data.nextShaping
 import com.akreutz.knitting.data.usesShapingRounds
+import com.akreutz.knitting.ui.projects.instruction
 import com.akreutz.knitting.ui.projects.amountText
 import com.akreutz.knitting.ui.projects.formatCm
 import com.akreutz.knitting.ui.projects.unitRes
@@ -252,6 +254,11 @@ private fun Readout(counter: CurrentCounter) {
             Text(stringResource(R.string.shaping_round_progress, tracked.patternRow + 1, step.shapingInterval ?: 0), color = Dim, fontSize = 20.sp)
             Text(progressText, color = Dimmer, fontSize = 18.sp)
         }
-        else -> Text(progressText, color = Dim, fontSize = 20.sp)
+        else -> {
+            tracked.nextShaping()?.let {
+                Text(it.instruction(step.type), color = Dim, fontSize = 20.sp, textAlign = TextAlign.Center)
+            }
+            Text(progressText, color = Dim, fontSize = 20.sp)
+        }
     }
 }

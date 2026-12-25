@@ -9,7 +9,7 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class, ProjectColor::class], version = 28, exportSchema = true)
+@Database(entities = [Project::class, Part::class, Step::class, StepProgress::class, ProjectColor::class], version = 30, exportSchema = true)
 abstract class KnittingDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
 
@@ -149,6 +149,20 @@ abstract class KnittingDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the stitches between increases and decreases. */
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE steps ADD COLUMN shapingGaps TEXT")
+            }
+        }
+
+        /** Adds the stitches a step ends with, where the user enters them. */
+        private val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE steps ADD COLUMN stitchesAfter INTEGER")
+            }
+        }
+
         /** The language the app is shown in: the one picked in the app, or else the phone's. */
         private fun appLanguage(context: Context): String? =
             (AppCompatDelegate.getApplicationLocales()[0] ?: context.resources.configuration.locales[0])?.language
@@ -165,6 +179,7 @@ abstract class KnittingDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
                     MIGRATION_25_26, MIGRATION_26_27, ColorMigration(german = appLanguage(context) == "de"),
+                    MIGRATION_28_29, MIGRATION_29_30,
                 )
                 // Auto Backup copies only knitting.db, so keep all data in that one file (no WAL).
                 .setJournalMode(JournalMode.TRUNCATE)

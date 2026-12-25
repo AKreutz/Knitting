@@ -64,6 +64,8 @@ class ProjectProtocolTest {
             Step(id = 8, projectId = 7, partId = 4, name = "Motif", type = StepType.Pattern, patternRows = 2,
                 patternColumns = 3, patternRepeats = 4, patternStitches = "010000", patternColors = "001000",
                 patternColorIds = "21", position = 3),
+            Step(id = 9, projectId = 7, partId = 4, name = "Yoke", type = StepType.Decreases, shapingCount = 10,
+                shapingGaps = "6, 4x7", stitchesAfter = 58, position = 4),
         )
         val colors = listOf(
             ProjectColor(id = 21, projectId = 7, name = "Navy", role = "Background"),
@@ -86,7 +88,7 @@ class ProjectProtocolTest {
         assertEquals(listOf(2, 1), save.parts.map { it.count })
         assertEquals("Sleeve", save.parts[0].name)
         val saved = save.parts.flatMap { it.steps }
-        assertEquals(listOf(5L, 6L, 7L, 8L), saved.map { it.id })
+        assertEquals(listOf(5L, 6L, 7L, 8L, 9L), saved.map { it.id })
         assertEquals(contents.steps.map { it.toStepInput() }, saved.map { it.input })
         // The grid of an existing step is read back too, as the browser sends it after painting.
         assertEquals(PaintedGrid(2, 3, "010000", "001000", listOf(21)), saved[3].grid)

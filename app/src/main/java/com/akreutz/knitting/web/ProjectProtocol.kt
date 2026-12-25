@@ -101,6 +101,8 @@ object ProjectProtocol {
         put("shapingCount", step.shapingCount)
         put("pattern", step.pattern)
         put("shapingInterval", step.shapingInterval)
+        put("shapingGaps", step.shapingGaps)
+        put("stitchesAfter", step.stitchesAfter)
         put("rowPattern", step.rowPattern?.name)
         put("patternRows", step.patternRows)
         put("patternColumns", step.patternColumns)
@@ -185,6 +187,8 @@ object ProjectProtocol {
             shapingCount = json.int("shapingCount"),
             pattern = json.string("pattern"),
             shapingInterval = json.int("shapingInterval"),
+            shapingGaps = json.string("shapingGaps"),
+            stitchesAfter = json.int("stitchesAfter"),
             rowPattern = rowPattern,
             patternRows = json.int("patternRows"),
             patternColumns = json.int("patternColumns"),

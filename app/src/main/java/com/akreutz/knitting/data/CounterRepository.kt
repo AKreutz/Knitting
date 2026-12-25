@@ -121,6 +121,8 @@ data class ActiveProject(
     val progress: Float? = steps.weightedProgress(),
     /** The project's colors in order, which its steps refer to. */
     val colors: List<ProjectColor> = emptyList(),
+    /** The stitches before and after each step, by its id. */
+    val stitches: Map<Long, StitchCount> = emptyMap(),
 )
 
 /** The most recent in-progress project, or null when there is none; see [currentCounter] for which step is current. */
@@ -133,6 +135,7 @@ fun activeProject(projects: List<ProjectTracking>): ActiveProject? {
         partLabel = tracking.activeLabel,
         progress = tracking.steps.weightedProgress(),
         colors = tracking.colors,
+        stitches = stitchCounts(tracking.active?.steps.orEmpty().map { it.step }),
     )
 }
 

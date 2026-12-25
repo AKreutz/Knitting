@@ -80,6 +80,7 @@ import com.akreutz.knitting.data.MAX_PROJECT_COLORS
 import com.akreutz.knitting.data.projectRevision
 import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
+import com.akreutz.knitting.data.stitchCounts
 import com.akreutz.knitting.ui.theme.KnittingTheme
 import com.akreutz.knitting.ui.theme.Spacing
 import java.text.DateFormat
@@ -459,6 +460,7 @@ internal fun ProjectCard(
                                             modifier = Modifier.padding(top = Spacing.sm),
                                         )
                                     }
+                                    val stitches = stitchCounts(partSteps)
                                     partSteps.forEachIndexed { index, step ->
                                         StepRow(
                                             step = step,
@@ -467,6 +469,7 @@ internal fun ProjectCard(
                                             onCountStep = null,
                                             colors = colors,
                                             branch = stepBranchAt(index, partSteps.size),
+                                            stitches = stitches[step.id],
                                         )
                                     }
                                 }

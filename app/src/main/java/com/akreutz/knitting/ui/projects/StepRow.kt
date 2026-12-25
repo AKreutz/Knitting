@@ -54,6 +54,10 @@ import com.akreutz.knitting.data.Step
 import com.akreutz.knitting.data.StepType
 import com.akreutz.knitting.data.TrackedStep
 import com.akreutz.knitting.data.progressTarget
+import com.akreutz.knitting.data.NextShaping
+import com.akreutz.knitting.data.StitchCount
+import com.akreutz.knitting.data.shapingGapList
+import com.akreutz.knitting.data.stitchesNow
 import com.akreutz.knitting.data.usesShapingRounds
 import com.akreutz.knitting.ui.theme.Spacing
 import java.text.NumberFormat
@@ -73,6 +77,8 @@ internal fun StepRow(
     colors: List<ProjectColor> = emptyList(),
     /** Where this step sits in a tree of steps: a branch leads to it from a line along the left edge. */
     branch: StepBranch? = null,
+    /** The stitches on the needles before and after the step. */
+    stitches: StitchCount? = null,
 ) {
     var expanded by rememberSaveable(step.id, counter?.copy) { mutableStateOf(false) }
     val rows = step.patternRows
@@ -80,7 +86,9 @@ internal fun StepRow(
     val hasGrid = step.type == StepType.Pattern && rows != null && columns != null
     val hasCounter = counter != null && step.progressTarget() != null
     val yarns = remember(step.colorIds, colors) { colors.yarns(step.colorIds) }
-    val details = step.targetDetails() + step.detailItems()
+    val details = step.targetDetails() + listOfNotNull(
+        stitches?.changeText(step.type)?.let { StepDetail(R.string.detail_stitches, it) },
+    ) + step.detailItems()
     val description = details.firstOrNull { it.labelRes == null }
     val labeledDetails = details.filter { it.labelRes != null }
     val hasContent = hasGrid || hasCounter || details.isNotEmpty()
@@ -269,8 +277,56 @@ private fun Step.targetDetails(): List<StepDetail> {
         ?.let { StepDetail(if (trackInCm) R.string.detail_target_length else R.string.detail_target_count, amountText(it)) }
     val interval = shapingInterval?.takeIf { usesShapingRounds() }
         ?.let { StepDetail(R.string.detail_shaping_interval, pluralStringResource(R.plurals.shaping_interval_value, it, it)) }
-    return listOfNotNull(kind, amount, interval)
+    val gaps = shapingGaps?.takeIf { shapingGapList() != null }
+        ?.let { StepDetail(R.string.detail_shaping_interval, stringResource(R.string.shaping_gaps_value, it)) }
+    return listOfNotNull(kind, amount, interval, gaps)
 }
+
+/**
+ * The stitches on the needles over a step of [type], like "68 → 78 stitches", or null when they are not known after it
+ * or are just those of a cast-on, which shows them itself.
+ */
+@Composable
+internal fun StitchCount.changeText(type: StepType): String? {
+    val end = after ?: return null
+    if (before == null && type == StepType.CastOn) return null
+    val text = pluralStringResource(R.plurals.stitches_count, end, end)
+    return if (before == null || before == end) text else "$before → $text"
+}
+
+/** The stitches on the needles while the step is knitted, like "70 stitches now · 78 at the end"; null when unknown. */
+@Composable
+internal fun TrackedStep.needlesText(count: StitchCount): String? {
+    if (step.type == StepType.CastOn && count.before == null) return null
+    val now = stitchesNow(count)
+    val end = count.after
+    val first = now ?: count.before
+    if (first == null) return end?.let { stringResource(R.string.stitches_at_end, pluralStringResource(R.plurals.stitches_count, it, it)) }
+    val stitches = pluralStringResource(R.plurals.stitches_count, first, first)
+    if (first == end && now != null) return stitches
+    return listOfNotNull(
+        stringResource(if (now != null) R.string.stitches_now else R.string.stitches_at_start, stitches),
+        end?.let { stringResource(R.string.stitches_at_end, it.toString()) },
+    ).joinToString(" · ")
+}
+
+/** What to do next on a step of [type] spaced by stitches, like "Knit 7, then increase". */
+@Composable
+internal fun NextShaping.instruction(type: StepType): String {
+    val increases = type == StepType.Increases
+    return if (stitches == 0) {
+        stringResource(if (increases) R.string.shaping_increase_now else R.string.shaping_decrease_now)
+    } else {
+        stringResource(if (increases) R.string.shaping_knit_then_increase else R.string.shaping_knit_then_decrease, stitches)
+    }
+}
+
+/** Where in the repeats that is, like "Repeat 1 of 2 · increase 3 of 5", or null when the count says it already. */
+@Composable
+internal fun NextShaping.position(type: StepType): String? = if (!hasPosition) null else stringResource(
+    if (type == StepType.Increases) R.string.shaping_increase_position else R.string.shaping_decrease_position,
+    repeat, repeats, index, perRepeat,
+)
 
 /** The label on a counter's buttons, like "+1", "−1" or "Mark done", in the font of the app's titles. */
 @Composable

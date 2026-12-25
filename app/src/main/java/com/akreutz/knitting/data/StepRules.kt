@@ -16,6 +16,8 @@ data class StepInput(
     val shapingCount: Int? = null,
     val pattern: String? = null,
     val shapingInterval: Int? = null,
+    val shapingGaps: String? = null,
+    val stitchesAfter: Int? = null,
     val rowPattern: RowPattern? = null,
     val patternRows: Int? = null,
     val patternColumns: Int? = null,
@@ -53,13 +55,17 @@ fun StepInput.toNewStep(grid: PaintedGrid?): NewStep? {
         }
         StepType.Increases, StepType.Decreases -> {
             val count = shapingCount?.takeIf { it > 0 } ?: return null
+            val gaps = shapingGaps.trimmedOrNull()
+            if (gaps != null && parseShapingGaps(gaps) == null) return null
             NewStep(
                 name = name,
                 type = type,
                 shapingCount = count,
                 pattern = pattern.trimmedOrNull(),
                 // An interval of 1 would be every round, which is just counting the increases or decreases.
-                shapingInterval = shapingInterval?.takeIf { it >= 2 },
+                // Spacing by stitches takes the place of the interval.
+                shapingInterval = shapingInterval?.takeIf { it >= 2 && gaps == null },
+                shapingGaps = gaps?.let(::tidyShapingGaps),
             )
         }
         StepType.CastOn -> {
@@ -85,7 +91,7 @@ fun StepInput.toNewStep(grid: PaintedGrid?): NewStep? {
             )
         }
     }
-    return step.copy(colorIds = storeColorIds(colorIds))
+    return step.copy(colorIds = storeColorIds(colorIds), stitchesAfter = stitchesAfter?.takeIf { it >= 0 })
 }
 
 /** Millimeters as the centimeter text the user edits, e.g. 25 -> "2.5". */
@@ -109,6 +115,8 @@ internal fun Step.toStepInput(): StepInput = StepInput(
     shapingCount = shapingCount,
     pattern = pattern,
     shapingInterval = shapingInterval,
+    shapingGaps = shapingGaps,
+    stitchesAfter = stitchesAfter,
     rowPattern = rowPattern,
     patternRows = patternRows,
     patternColumns = patternColumns,

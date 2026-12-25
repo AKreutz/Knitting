@@ -49,6 +49,13 @@ data class Step(
     val pattern: String? = null,
     /** Increases and decreases: make one every this many rounds (at least 2), counted in [TrackedStep.patternRow]. */
     val shapingInterval: Int? = null,
+    /**
+     * Increases and decreases: the stitches before each one, e.g. "6, 4x7", starting over after the last (see
+     * [parseShapingGaps]). Never set together with [shapingInterval].
+     */
+    val shapingGaps: String? = null,
+    /** The stitches on the needles after this step, where the user entered them; else see [stitchCounts]. */
+    val stitchesAfter: Int? = null,
     /** Pattern: grid size. */
     val patternRows: Int? = null,
     val patternColumns: Int? = null,
