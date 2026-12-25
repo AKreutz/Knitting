@@ -488,7 +488,8 @@ function patternGrid(step, { fit, mark } = {}) {
   let palette = [null].concat(step.customColors || []);
   let stitches = step.stitches || '0'.repeat(rows * cols), colors = step.colors || '0'.repeat(rows * cols);
   const stitchAt = (r, c) => parseInt(stitches[r * cols + c], 36), colorAt = (r, c) => palette[parseInt(colors[r * cols + c], 36)];
-  const width = gridWidth(rows, cols), height = rows * C + labelH;
+  // In focus mode the right side gets as much room as the row numbers take, so the cells sit in the middle.
+  const width = gridWidth(rows, cols) + (fit ? gutter : 0), height = rows * C + labelH;
   const scale = fit ? Math.max(.05, Math.min(3, fit.width / width, fit.height / height))
     : Math.min(1, (($('content').clientWidth || 560) - 56) / width);
   const cellPx = C * scale;
@@ -576,6 +577,8 @@ function patternGrid(step, { fit, mark } = {}) {
   // The row being knitted, over the guide lines: dark with a light edge, so it is not taken for one. Its width is in
   // screen pixels.
   if (mark && done < rows) {
+    // On the top row it reaches a little into the padding.
+    svg.style.overflow = 'visible';
     for (const [stroke, w] of [[GUIDE_EDGE, 7], ['#2B2018', 3.5]]) svg.append(svgEl('rect', {
       x: gutter, y: (rows - done - 1) * C, width: cols * C, height: C,
       fill: 'none', stroke, 'stroke-width': w / scale, 'stroke-linejoin': 'round', class: 'mark'
